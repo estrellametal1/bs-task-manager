@@ -1,4 +1,4 @@
-"""BS Task Manager 0.11.0 portable build. Pinned inputs, privacy-scrubbed, no live state.
+"""BS Task Manager 0.12.0 portable build. Pinned inputs, privacy-scrubbed, no live state.
 
 Builds the die-cut-icon "BS Task Manager.exe" (PyInstaller onedir, _internal
 beside the EXE), the user-facing ZIP with START_HERE.txt, and RELEASE_MANIFEST.json
@@ -25,8 +25,8 @@ BUILD = HERE / "build"
 STAGE = BUILD / "source"
 APP_NAME = "BSTaskManager"
 EXE_NAME = "BS Task Manager"
-VERSION = "0.11.0"
-BUILD_ID = "DEUS_TM_011_20261217"
+VERSION = "0.12.0"
+BUILD_ID = "DEUS_TM_012_20261217"
 APP_ID = "DEUS_TASK_MANAGER_PORTABLE"
 ASSETS = ("index.html", "suite.js", "suite.css", "portable_ui.js")
 BINARY_ASSETS = ("ancilla_bin/deus_ancilla.exe", "ancilla_bin/brainslayer_roar.wav",
@@ -47,24 +47,24 @@ FORBIDDEN_NAMES = {
     "extended_observer.py", "fabric_evidence.py", "fabric_results.py",
     "fabric_runtime.py", "gpu_control.py", "gpu_broker.py", "fan_control.py"
 }
-START_HERE = """BS TASK MANAGER 0.11.0 - PORTABLE WINDOWS x64
+START_HERE = """BS TASK MANAGER 0.12.0 - PORTABLE WINDOWS x64
 BrainSlayer OS / DNAi Task Manager Suite / EMP Software (Estrella Metal Productions)
 
 QUICK START
 1. Extract this ZIP anywhere (a writable folder, e.g. Documents or your Desktop).
 2. Keep the _internal folder BESIDE the executable - the two travel together.
 3. Double-click "BS Task Manager.exe". A browser window opens at http://127.0.0.1:8768.
-   No Python, no installer, no admin rights, no network access required.
+   The portable copy includes its own Python runtime. An optional setup EXE is available separately.
 
 WINDOWS SMARTSCREEN NOTE
-This is an unsigned free indie open-source release. On first launch Windows may show
-"Windows protected your PC". That is expected: click "More info" then "Run anyway".
+This is an unsigned Windows build. Check its SHA-256 against RELEASE_MANIFEST.json
+before running it. Keep Windows security settings enabled.
 
 GOOD TO KNOW
-- Click the skull emblem at the top-left to replay the BrainSlayer OS boot intro
+- Click the skull emblem at the top left to replay the 4.75 second BrainSlayer intro
   and the combat roar. Mute/skip controls sit at the top-right of the splash.
 - Press Ctrl+K or click the VOICE button for hands-free local AI commands.
-  Everything (voice, PC diagnostics, the roar) runs locally on your CPU - zero GPU.
+  Ancilla runs on the CPU. No GPU inference runtime is needed.
 - Hardware readings degrade gracefully: on a PC without NVIDIA NVML, LibreHardwareMonitor
   WMI or fan-control hardware, those panels report "unavailable" instead of crashing.
 - Stop cleanly with Settings > Exit this Task Manager (or run the EXE with --stop).
@@ -74,7 +74,7 @@ GOOD TO KNOW
 PRIVACY
 This build contains no personal paths, no project records, no credentials and no
 telemetry endpoints. It serves only loopback HTTP (127.0.0.1) with strict same-origin
-and per-process token checks. See LICENSE for terms (MIT, Estrella Metal Productions).
+and per-process token checks. See LICENSE for application code and THIRD_PARTY_NOTICES for dependencies.
 """
 
 
@@ -161,6 +161,8 @@ def collect_notices():
         raise RuntimeError("NVIDIA Python binding redistribution notice was not found")
     (folder / "nvidia-ml-py-LICENSE.txt").write_text("\n".join(header) + "\n", encoding="utf-8")
     nsis_license = HERE / "tools" / "nsis-3.13" / "COPYING"
+    if not nsis_license.is_file() and os.environ.get("NSIS_HOME"):
+        nsis_license = Path(os.environ["NSIS_HOME"]) / "COPYING"
     if nsis_license.is_file():
         shutil.copyfile(nsis_license, folder / "NSIS-COPYING.txt")
     (folder / "README.txt").write_text(
@@ -173,7 +175,7 @@ def collect_notices():
 def write_spec():
     version = BUILD / "version_info.txt"
     version.write_text(f"""VSVersionInfo(
-  ffi=FixedFileInfo(filevers=(0,11,0,0), prodvers=(0,11,0,0), mask=0x3f,
+  ffi=FixedFileInfo(filevers=(0,12,0,0), prodvers=(0,12,0,0), mask=0x3f,
     flags=0x0, OS=0x40004, fileType=0x1, subtype=0x0, date=(0,0)),
   kids=[StringFileInfo([StringTable('040904B0', [
     StringStruct('FileDescription','BS Task Manager Portable'),
@@ -243,15 +245,18 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--inputs", type=Path, required=True)
     parser.add_argument("--release", type=Path, required=True,
-                        help="Absolute destination folder for the 0.11.0 release artifacts")
+                        help="Absolute destination folder for the 0.12.0 release artifacts")
+    parser.add_argument("--nsis", type=Path, help="Path to makensis.exe for the optional per-user setup")
     args = parser.parse_args()
+    if args.nsis:
+        os.environ["NSIS_HOME"] = str(args.nsis.resolve().parent)
     if sys.platform != "win32" or struct.calcsize("P") != 8:
         raise RuntimeError("Build requires Windows x64 Python")
     release = args.release.resolve()
     release.mkdir(parents=True, exist_ok=True)
     app_dir = release / APP_NAME
-    if (app_dir / "data").exists():
-        raise RuntimeError("Release folder contains runtime data; refusing to overwrite it")
+    if app_dir.exists():
+        raise RuntimeError("Choose a fresh release destination to preserve the existing package")
     BUILD.mkdir(exist_ok=True)
     pins = stage_inputs(args.inputs)
     collect_notices()
@@ -280,6 +285,7 @@ def main():
     if not exe_path.is_file():
         raise RuntimeError(f"PyInstaller did not produce {exe_path}")
     icon_ok = verify_exe_icon(exe_path)
+    shutil.copyfile(HERE / "LICENSE", app_dir / "LICENSE")
     shutil.copyfile(STAGE / "BUILD_METADATA.json", app_dir / "BUILD_METADATA.json")
     shutil.copytree(STAGE / "THIRD_PARTY_NOTICES", app_dir / "THIRD_PARTY_NOTICES",
                     dirs_exist_ok=True)
@@ -297,11 +303,7 @@ def main():
     }
     json_write(app_dir / "PACKAGE_MANIFEST.json", manifest)
     app_files.append("PACKAGE_MANIFEST.json")
-    # Re-hash after adding the manifest so listings stay exact.
-    manifest["files"]["PACKAGE_MANIFEST.json"] = {
-        "sha256": sha(app_dir / "PACKAGE_MANIFEST.json"),
-        "bytes": (app_dir / "PACKAGE_MANIFEST.json").stat().st_size}
-    json_write(app_dir / "PACKAGE_MANIFEST.json", manifest)
+    # The outer release manifest covers the completed package manifest.
     start_here = release / "START_HERE.txt"
     start_here.write_text(START_HERE, encoding="utf-8")
     archive = release / f"BS-Task-Manager-{VERSION}-Windows-x64-Portable.zip"
@@ -348,6 +350,9 @@ def main():
         "verification": "Relocated clean-PATH runtime smoke test required before ship."
     }
     json_write(release / "BUILD_RECEIPT.json", receipt)
+    if args.nsis:
+        from setup_release import package
+        package(release, args.nsis)
     print(json.dumps(receipt, indent=2), flush=True)
 
 

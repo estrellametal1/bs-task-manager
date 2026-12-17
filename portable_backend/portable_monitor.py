@@ -25,8 +25,8 @@ from portable_gpu import PortableTelemetry
 from system_metrics import SystemMetrics
 
 APPLICATION_ID = "DEUS_TASK_MANAGER_PORTABLE"
-BUILD_ID = "DEUS_TM_011_20261217"
-VERSION = "0.11.0"
+BUILD_ID = "DEUS_TM_012_20261217"
+VERSION = "0.12.0"
 HERE = Path(__file__).resolve().parent
 ASSETS = {"index.html": "text/html; charset=utf-8",
           "suite.js": "text/javascript; charset=utf-8",
@@ -160,6 +160,9 @@ class Runtime:
 
 
 class Server(ThreadingHTTPServer):
+    # The dashboard fetches its assets, telemetry and status in parallel.
+    # Keep room for a new page while the first inventory sample is running.
+    request_queue_size = 64
     daemon_threads = True
     allow_reuse_address = False
 
