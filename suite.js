@@ -7,7 +7,20 @@ panel('storage','Storage',heading('Storage','Blue: read · green: write · last 
 panel('network','Network',heading('Network','Aggregate interfaces · excludes no adapter by assumption')+'<div class="charts"><div class="chart"><h3>Receive / send · MiB/s</h3><canvas id="net-chart"></canvas></div><div class="panel"><h3>Interfaces</h3><div id="network-interfaces"></div></div></div>');
 panel('services','Services',heading('Services','Read-only Windows service inventory · 15-second refresh')+'<div class="toolbar"><input id="service-search" placeholder="Filter services" aria-label="Filter services"><span class="note">No start/stop/disable commands.</span></div><div class="table-wrap"><table><thead><tr><th>Service</th><th>Display name</th><th>Status</th><th>Startup</th><th>PID</th></tr></thead><tbody id="service-rows"></tbody></table></div>');
 panel('science','Tasks / Science',heading('Tasks / Science','Read-only jobs · publication ≠ private progress')+'<div class="suite-summary" id="science-summary"></div><div class="science-grid"><aside class="panel science-list"><h3>Scientific work</h3><div id="science-jobs" aria-label="Scientific jobs"></div><p class="note">Registered jobs only. This monitor never launches, pauses or restarts science.</p></aside><section class="panel science-detail"><div class="row"><h3 id="science-title"></h3><span id="science-state" class="badge"></span></div><p id="science-stage" class="note"></p><div id="science-progress" class="science-progress"></div><dl id="science-facts"></dl><div id="science-warning" class="science-warning" role="status"></div><h3 id="science-workers-heading">Worker results</h3><div id="science-workers" class="science-workers"></div><p id="science-note" class="note"></p></section></div>');
-panel('tuning','Tuning & Controls','<div class="page-heading"><div class="heading-title-cluster"><h2>Tuning &amp; Controls</h2><span class="legend">RTX controls · local only · explicit administrator approval</span></div><div class="bs-tuning-bench-wrap"><button id="deus-bench-toggle" class="bench-btn" type="button" aria-pressed="false" title="Zero-Overhead Bench Mode: freezes decorative 3D motion, neon pulses, and unloads Ancilla during GPU tuning or benchmarks">0-FX BENCH</button></div></div>'+`<div class="tuner-grid"><section class="panel"><h3>Manual control</h3><p id="gpu-control-device" class="note">Reading NVIDIA capabilities…</p><div class="button-row"><button id="gpu-enable" class="primary">Enable controller</button><button id="gpu-reset" class="danger" disabled>Restore Stock + Auto fans</button></div><div class="fields"><label for="core-offset">Core offset · MHz</label><input id="core-offset" type="number" min="-250" max="150" step="15" value="0"><label for="memory-offset">Memory offset · MHz</label><input id="memory-offset" type="number" min="-500" max="500" step="25" value="0"><label for="power-limit">Power budget · W (≤ factory)</label><input id="power-limit" type="number" min="150" max="450" value="450"><label for="gpu-fan-mode">GPU fans</label><select id="gpu-fan-mode"><option value="automatic">Firmware automatic</option><option value="manual">Fixed manual duty</option></select><label for="gpu-fan-duty">Manual duty · % (50–100)</label><input id="gpu-fan-duty" type="number" min="50" max="100" value="70" disabled></div><label class="note"><input id="gpu-risk" type="checkbox"> I accept instability/data-loss risk. Save work first; no voltage or above-factory power.</label><div class="button-row"><button id="gpu-apply" class="primary" disabled>Apply + verify readback</button></div><div id="gpu-settings-readback" class="note"></div><div id="gpu-controller-state" class="control-state" role="status"></div><p class="tune-note">Manual fans have a 15-minute lease. Helper restores firmware auto at 80 °C or dashboard exit. A host/driver crash can defeat this software guard; it is not hardware fail-safe protection.</p></section><section class="panel"><h3>Profiles & automatic tuner</h3><div class="profile-list" id="gpu-presets"></div><p id="preset-description" class="note"></p><div class="fields"><label for="tune-profile">Tuning workload</label><select id="tune-profile"><option>Gaming</option><option>Science</option><option>Math</option></select></div><p class="note">Evidence-based sweep: stock, +15, +30, +45 MHz core, three trials each. No memory OC/voltage sweep. ≤6 minutes; GPU ≥75 °C stops it. Restore Stock first. GPU must be idle and below 65 °C.</p><div class="button-row"><button id="gpu-tune" class="primary" disabled>Start measured tuning</button><button id="gpu-cancel" disabled>Cancel tuner</button></div><progress id="tune-progress" max="12" value="0"></progress><div id="tune-result" class="control-state"></div><p class="tune-note">This is a bounded empirical tuner, not an AI model. Short synthetic GEMM evidence does not prove game stability, FPS gain or CEC correctness. Science/Math stay stock unless independently workload-qualified. Candidates are saved, never auto-applied.</p><h3>Limits</h3><p class="note">No voltage, BIOS, driver or global scheduling changes. No background startup OC. Do not run MSI Afterburner or another tuning controller simultaneously. Synthetic trials run only after Start.</p></section></div>`);
+panel('tuning','Tuning & Controls','<div class="page-heading"><div class="heading-title-cluster"><h2>Tuner &amp; Fans</h2><span class="legend" id="tuner-scope">Local controls</span></div><div class="bs-tuning-bench-wrap"><button id="deus-bench-toggle" class="bench-btn" type="button" aria-pressed="false" title="Zero-Overhead Bench Mode: freezes decorative 3D motion, neon pulses, and unloads Ancilla during GPU tuning or benchmarks">0-FX BENCH</button></div></div>'+`<div class="tuner-grid"><section class="panel" id="gpu-manual"><h3>Manual GPU control</h3><p id="gpu-control-device" class="note">Reading NVIDIA capabilities…</p><div class="button-row"><button id="gpu-enable" class="primary">Enable controller</button><button id="gpu-reset" class="danger" disabled>Restore Stock + Auto fans</button></div><div class="fields"><label for="core-offset">Core offset · MHz</label><input id="core-offset" type="number" min="-250" max="150" step="15" value="0"><label for="memory-offset">Memory offset · MHz</label><input id="memory-offset" type="number" min="-500" max="500" step="25" value="0"><label for="power-limit">Power budget · W (≤ factory)</label><input id="power-limit" type="number" min="150" max="450" value="450"><label for="gpu-fan-mode">GPU fans</label><select id="gpu-fan-mode"><option value="automatic">Firmware automatic</option><option value="manual">Fixed manual duty</option></select><label for="gpu-fan-duty">Manual duty · % (50–100)</label><input id="gpu-fan-duty" type="number" min="50" max="100" value="70" disabled></div><label class="note"><input id="gpu-risk" type="checkbox"> I accept instability/data-loss risk. Save work first; no voltage or above-factory power.</label><div class="button-row"><button id="gpu-apply" class="primary" disabled>Apply + verify readback</button></div><div id="gpu-settings-readback" class="note"></div><div id="gpu-controller-state" class="control-state" role="status"></div><p class="tune-note">Manual fans have a 15-minute lease. Helper restores firmware auto at 80 °C or dashboard exit. A host/driver crash can defeat this software guard; it is not hardware fail-safe protection.</p></section><section class="panel" id="gpu-profiles"><h3>Profiles &amp; Automatic Tuner</h3>
+<div id="ancilla-profiles" class="ancilla-only">
+ <p class="note" id="profile-mode">Reading Ancilla status…</p>
+ <div class="ancilla-profile-row">
+  <button type="button" data-stance="apex">Apex<small>Low latency</small></button>
+  <button type="button" data-stance="balanced">Balanced<small>Adaptive</small></button>
+  <button type="button" data-stance="cryo">Cryo<small>Efficiency</small></button>
+ </div>
+ <div class="ancilla-opt-row" id="auto-controls"></div>
+ <div class="control-state" role="status" id="profile-job"></div>
+</div>
+<div class="profile-section" id="gpu-workloads">
+<h4>Manual GPU presets</h4>
+<p class="note" id="preset-access">Controller and risk acknowledgement required.</p><div class="profile-list" id="gpu-presets"></div><p id="preset-description" class="note"></p><h4>Measured GPU tuning</h4><div class="fields"><label for="tune-profile">Tuning workload</label><select id="tune-profile"><option>Gaming</option><option>Science</option><option>Math</option></select></div><p class="note">Evidence-based sweep: stock, +15, +30, +45 MHz core, three trials each. No memory OC/voltage sweep. ≤6 minutes; GPU ≥75 °C stops it. Restore Stock first. GPU must be idle and below 65 °C.</p><div class="button-row"><button id="gpu-tune" class="primary" disabled>Start measured tuning</button><button id="gpu-cancel" disabled>Cancel tuner</button></div><progress id="tune-progress" max="12" value="0"></progress><div id="tune-result" class="control-state"></div><p class="tune-note">This is a bounded empirical tuner, not an AI model. Short synthetic GEMM evidence does not prove game stability, FPS gain or CEC correctness. Science/Math stay stock unless independently workload-qualified. Candidates are saved, never auto-applied.</p><h3>Limits</h3><p class="note">No voltage, BIOS, driver or global scheduling changes. No background startup OC. Do not run MSI Afterburner or another tuning controller simultaneously. Synthetic trials run only after Start.</p></div></section></div>`);
 panel('settings','Settings',heading('Settings','BS Task Manager · BrainSlayer OS — DNAi Task Manager Suite')+'<section class="panel bs-settings-theme-panel" id="bs-settings-theme-panel"><div class="row"><h3>Appearance &amp; Theme</h3><span class="badge">6 PRESETS</span></div><p class="note">Select the BrainSlayer OS command deck color theme. Persisted locally in this browser; voice &amp; Ancilla commands stay active.</p><div class="bs-settings-theme-row"><label class="theme-picker" for="deus-theme-select"><span>Color theme</span><select id="deus-theme-select" aria-label="Color theme"><option value="brainslayer">BrainSlayer · Forerunner</option><option value="cybermetal">Cyber-Metal · Neon Punk</option><option value="cryocore">Cryo-Core · Sub-Zero Venom</option><option value="hellforge">Hellforge · Thrash Crimson</option><option value="synthwave">Overdrive · Plasma Synth</option><option value="thermalsync">Thermal-Sync · Live Temp</option></select></label></div></section><details class="panel r9-policy-details"><summary>Collection and control policy</summary><dl><dt>System/GPU collection</dt><dd>1 Hz cached samples, not per-browser-client collection</dd><dt>CPU sensors</dt><dd id="suite-sensor-state">Checking helper</dd><dt>Wi-Fi</dt><dd>Read-only paired viewer. No fan, clock, power or tuning commands over LAN.</dd><dt>CEC</dt><dd>Evidence view only. No generation/restart/recoupling controls.</dd><dt>GPU control</dt><dd>Separate elevated helper. Driver readback required after writes; no startup writes.</dd><dt>Remaining hardware limits</dt><dd>Raw SPD, actual memory timings, DIMM/VRM sensors, true effective clocks and measured fan tachometers require qualified providers. Process GPU accounting is available for the verified local runner. Startup/service editing, voltage tuning and long-term tuning stability are not asserted.</dd></dl></details>');
 // R2 hardware inventory: source-qualified, read-only, uses existing /api/status.
 panel('hardware','Hardware specifications',heading('Hardware specifications','Read-only hardware identity and sensor data')+
@@ -1005,7 +1018,7 @@ function perfSpark(id,history,key,color){
 }
 let perfDiskKey='',perfDiskRows=[];
 function perfDrawDisks(s,fresh){
- const disks=Array.isArray(s.disk_io)?s.disk_io:[];
+ const disks=Array.isArray(s.disk_io)?s.disk_io.filter(d=>d?.key):[];
  const sig=JSON.stringify(disks.map(d=>[d.key,d.index,d.model,d.volumes]));
  if(sig!==perfDiskKey){
   perfDiskKey=sig;perfDiskRows=[];$('perf-disks').replaceChildren();
@@ -1111,7 +1124,7 @@ function r10DrawCpuGraphs(h,host){
  const liveCores=fresh&&aligned;
  const windowData=r10CpuWindow(fresh?h:{},now),visibleWindow=liveCores?windowData:{now,points:[]};
  pane.closest('.perf-charts')?.classList.add('r10-cpu-charts');
- pane.closest('.perf-charts')?.classList.toggle('r10-logical-view',logical);
+ pane.closest('.perf-charts')?.classList.toggle('r10-logical-view',logical&&!pane.hidden);
  canvas.hidden=logical;grid.hidden=!logical;
  $('perf-cpu-kernel-key').hidden=!showKernel;
  const active=fresh?r10CpuPercent(h?.cpu_active_percent):null,kernel=fresh?r10CpuPercent(h?.cpu_kernel_percent):null;
@@ -1150,6 +1163,197 @@ function initR10CpuGraphs(){
  $('perf-cpu-pane').closest('.perf-charts')?.classList.add('r10-cpu-charts');
 }
 
+function initChartLayout(){
+ const key='bs.performance.layout.v1',grid=$('perf-cpu-pane').closest('.perf-charts');
+ const standard=['cpu','gpu','ram','network'];
+ for(const id of standard)$('perf-'+id+'-chart').closest('.chart').dataset.chartKey=id;
+ const stored=deusLoadJson(key,{});
+ const safeKeys=values=>Array.isArray(values)?[...new Set(values.filter(v=>typeof v==='string'&&(standard.includes(v)||/^disk:PhysicalDrive\d+$/i.test(v))))]:[];
+ let order=safeKeys(stored.order),hidden=new Set(safeKeys(stored.hidden));
+ const trigger=node('button','Customize','primary');
+ trigger.id='perf-customize';trigger.type='button';trigger.setAttribute('aria-haspopup','dialog');
+ $('perf-rig-toggle').before(trigger);
+ const dialog=document.createElement('dialog');
+ dialog.id='chart-layout';dialog.setAttribute('aria-labelledby','chart-layout-title');
+ dialog.innerHTML='<h2 id="chart-layout-title">Customize charts</h2>'+
+  '<p class="note">Select charts to show on Performance. Use the arrows to change their order.</p>'+
+  '<div class="chart-options"></div><div class="chart-actions">'+
+  '<button type="button" data-op="reset">Reset layout</button><button type="button" data-op="cancel">Cancel</button>'+
+  '<button type="button" class="primary" data-op="save">Save layout</button></div>';
+ document.body.append(dialog);
+ const list=dialog.querySelector('.chart-options');
+ const empty=node('div','All charts are hidden. Choose Customize to add charts.','panel note');
+ empty.hidden=true;grid.after(empty);
+ const cards=()=>new Map(Array.from(grid.children,el=>[el.dataset.chartKey,el]));
+ const defaults=map=>[...map.keys()].sort((a,b)=>{
+  const rank=id=>standard.includes(id)?standard.indexOf(id):standard.length;
+  return rank(a)-rank(b)||a.localeCompare(b,undefined,{numeric:true});
+ });
+ function sync(){
+  const map=cards();
+  const keys=[...new Set([...order,...defaults(map)])].filter(k=>map.has(k));
+  for(const [i,k] of keys.entries()){
+   const el=map.get(k);
+   el.hidden=hidden.has(k);
+   if(grid.children[i]!==el)grid.insertBefore(el,grid.children[i]);
+  }
+  grid.hidden=!keys.some(k=>!hidden.has(k));empty.hidden=!grid.hidden;
+  grid.classList.toggle('r10-logical-view',!hidden.has('cpu')&&$('perf-cpu-view').value==='logical');
+ }
+ window.syncPerformanceLayout=sync;
+ sync();
+ function updateButtons(){
+  for(const row of list.children){
+   row.querySelector('[data-step="-1"]').disabled=!row.previousElementSibling;
+   row.querySelector('[data-step="1"]').disabled=!row.nextElementSibling;
+  }
+ }
+ function populate(reset){
+  const map=cards();
+  list.replaceChildren();
+  for(const id of reset?defaults(map):map.keys()){
+   const card=map.get(id),name=card.querySelector('h3').textContent;
+   const row=node('div','','chart-option'),label=node('label',''),check=document.createElement('input');
+   row.dataset.key=id;
+   check.type='checkbox';check.checked=reset||!hidden.has(id);
+   label.append(check,document.createTextNode(name));row.append(label);
+   for(const step of [-1,1]){
+    const move=node('button',step<0?'↑':'↓');
+    move.type='button';move.dataset.step=String(step);
+    move.setAttribute('aria-label','Move '+name+(step<0?' up':' down'));
+    move.onclick=()=>{
+     const sibling=step<0?row.previousElementSibling:row.nextElementSibling;
+     if(!sibling)return;
+     if(step<0)list.insertBefore(row,sibling);else list.insertBefore(sibling,row);
+     updateButtons();
+     (move.disabled?check:move).focus();
+     row.scrollIntoView({block:'nearest'});
+    };
+    row.append(move);
+   }
+   list.append(row);
+  }
+  updateButtons();
+ }
+ trigger.onclick=()=>{populate(false);dialog.showModal();list.scrollTop=0};
+ dialog.querySelector('[data-op="cancel"]').onclick=()=>dialog.close();
+ dialog.querySelector('[data-op="reset"]').onclick=()=>populate(true);
+ dialog.querySelector('[data-op="save"]').onclick=()=>{
+  const rows=[...list.children];
+  order=rows.map(row=>row.dataset.key);
+  hidden=new Set(rows.filter(row=>!row.querySelector('input').checked).map(row=>row.dataset.key));
+  try{localStorage.setItem(key,JSON.stringify({order,hidden:[...hidden]}))}
+  catch{trigger.textContent='Customize (session only)'}
+  dialog.close();sync();
+  if(latest)scheduleRender(latest);
+ };
+}
+
+function initPerformanceHistory(){
+ const grid=$('perf-gpu-chart').closest('.perf-charts');
+ for(const [id,name,description] of [
+  ['ram','RAM usage','Physical memory used, 0–100%, last 60 seconds'],
+  ['network','Network','Receive and transmit rates, last 60 seconds']
+ ]){
+  const pane=node('section','','chart perf-history'),head=node('div','','row');
+  const title=node('h3',name),legend=node('span','','legend'),canvas=node('canvas','');
+  title.id='perf-'+id+'-title';legend.id='perf-'+id+'-legend';canvas.id='perf-'+id+'-chart';
+  canvas.setAttribute('role','img');canvas.setAttribute('aria-label',description);
+  canvas.setAttribute('aria-describedby',legend.id);
+  pane.setAttribute('aria-labelledby',title.id);
+  head.append(title,legend);pane.append(head,canvas);grid.append(pane);
+ }
+}
+
+function drawPerformanceHistory(memory,ram,system,fresh){
+ perfText('perf-ram-legend',perfPct(ram)+' · 60 s');
+ chart('perf-ram-chart',memory,[['ram',cssVar('--c-ram','#ffaa33')]]);
+ // The Network detail page reports all interfaces. Only call this graph
+ // Wi-Fi when independent wireless counters are actually available.
+ const io=system.io||{},wireless=fresh&&io.wifi_count>0;
+ const prefix=wireless?'wifi_':'net_',rx=prefix+'recv_bps',tx=prefix+'sent_bps';
+ const rows=fresh&&Array.isArray(system.history)?system.history.filter(p=>{
+  const age=Date.parse(system.sampled_at)-Date.parse(p.at);
+  return age>=0&&age<=60000;
+ }):[];
+ const peak=Math.max(0,...rows.flatMap(p=>[p[rx],p[tx]]).filter(perfNumber))*8;
+ // psutil counters are bytes per second. Plot decimal bits per second
+ // with an integer axis and a shared dynamic scale for both traces.
+ const [scale,unit]=peak>=1e9?[1e9,'Gb/s']:peak>=1e6?[1e6,'Mb/s']:[1e3,'kb/s'];
+ const bits=value=>perfNumber(value)&&value>=0?value*8/scale:null;
+ const data=rows.map(p=>({at:p.at,rx:bits(p[rx]),tx:bits(p[tx])}));
+ const label=value=>value===null?'—':value.toLocaleString(undefined,{maximumFractionDigits:2});
+ const heading=wireless?'Wi-Fi':fresh?'Network · all adapters':'Network';
+ perfText('perf-network-title',heading);
+ const legend=$('perf-network-legend');
+ if(!fresh)legend.textContent='Telemetry unavailable';
+ else legend.replaceChildren(node('span','↓ RX '+label(bits(io[rx])),'perf-rx'),
+  node('span','↑ TX '+label(bits(io[tx])),'perf-tx'),node('span',unit+' · 60 s'));
+ $('perf-network-chart').setAttribute('aria-label',heading+' receive and transmit rates in '+unit+', last 60 seconds');
+ chart('perf-network-chart',data,[['rx',cssVar('--c-cpu','#58d5ff')],['tx',cssVar('--c-gpu','#2ef2c8')]],Math.max(4,4*Math.ceil(peak/scale/4)));
+}
+
+// Keep each physical drive's layout key independent of drive letters and order.
+const perfDiskPanes=new Map();
+
+function drawDiskHistory(system,fresh){
+ const active=new Map();
+ if(fresh&&Array.isArray(system.disk_io)){
+  for(const disk of system.disk_io){
+   if(typeof disk?.key==='string'&&/^PhysicalDrive\d+$/i.test(disk.key))active.set(disk.key,disk);
+  }
+ }
+ const grid=$('perf-gpu-chart').closest('.perf-charts');
+ let changed=false;
+ // A stale sampler cannot establish that a disk has been removed.
+ if(fresh&&Array.isArray(system.disk_io)){
+  for(const [key,card] of perfDiskPanes){
+   if(active.has(key))continue;
+   card.pane.remove();perfDiskPanes.delete(key);changed=true;
+  }
+ }
+ for(const [key,disk] of active){
+  if(!perfDiskPanes.has(key)){
+   const pane=node('section','','chart perf-history perf-disk-history'),head=node('div','','row');
+   const title=node('h3',''),legend=node('span','','legend'),canvas=node('canvas','');
+   const id='perf-disk-'+key;
+   pane.dataset.chartKey='disk:'+key;
+   pane.id=id+'-pane';title.id=id+'-title';legend.id=id+'-legend';canvas.id=id+'-chart';
+   pane.setAttribute('aria-labelledby',title.id);
+   canvas.setAttribute('role','img');canvas.setAttribute('aria-describedby',legend.id);
+   head.append(title,legend);pane.append(head,canvas);grid.append(pane);
+   perfDiskPanes.set(key,{pane,title,legend,canvas});changed=true;
+  }
+  const {title,canvas}=perfDiskPanes.get(key);
+  const letters=Array.isArray(disk.volumes)?disk.volumes.join(' '):'';
+  title.textContent='Disk '+key.slice('PhysicalDrive'.length)+(letters?' · '+letters:'');
+  title.title=disk.model||'Drive model unavailable';
+  canvas.setAttribute('aria-label',title.textContent+' read and write throughput, last 60 seconds');
+ }
+ if(changed)window.syncPerformanceLayout?.();
+ const history=fresh&&Array.isArray(system.history)?system.history.filter(sample=>{
+  const age=Date.parse(system.sampled_at)-Date.parse(sample?.at);
+  return age>=0&&age<=60000;
+ }):[];
+ const series=[['read',cssVar('--c-cpu','#58d5ff')],['write',cssVar('--c-ram','#ffaa33')]];
+ for(const [key,{pane,legend,canvas}] of perfDiskPanes){
+  if(pane.hidden)continue;
+  const disk=active.get(key);
+  const valid=v=>perfNumber(v)&&v>=0;
+  const samples=disk?history.map(p=>({at:p.at,read:p.disks?.[key]?.read_bps,write:p.disks?.[key]?.write_bps})):[];
+  const peak=Math.max(0,...samples.flatMap(p=>[p.read,p.write]).filter(valid));
+  const [scale,unit]=peak>=2**30?[2**30,'GiB/s']:peak>=2**20?[2**20,'MiB/s']:[1024,'KiB/s'];
+  const value=v=>valid(v)?v/scale:null;
+  const label=v=>valid(v)?value(v).toLocaleString(undefined,{maximumFractionDigits:2}):'—';
+  if(!disk)legend.textContent='Telemetry unavailable';
+  else if(!valid(disk.read_bps)&&!valid(disk.write_bps))legend.textContent='Waiting for disk counters';
+  else legend.replaceChildren(node('span','Read '+label(disk.read_bps),'perf-read'),
+   node('span','Write '+label(disk.write_bps),'perf-write'),node('span',unit+' · 60 s'));
+  const rows=samples.map(p=>({at:p.at,read:value(p.read),write:value(p.write)}));
+  chart(canvas.id,rows,series,Math.max(4,4*Math.ceil(peak/scale/4)));
+ }
+}
+
 function drawPerformance(d){
  if(selectedPage!=='performance')return;
  const h=d?.hardware||{},s=d?.system||{},g=h.gpu||{},c=h.cpu_sensors||{},hist=Array.isArray(h.history)?h.history:[];
@@ -1181,8 +1385,10 @@ function drawPerformance(d){
  perfText('rail-network',sys?'RX '+rate(s.io?.net_recv_bps)+' · TX '+rate(s.io?.net_sent_bps):'Unavailable');
  perfText('rail-cooling','CPU '+perfFmt(ct,'°C')+' · GPU '+perfFmt(gt,'°C'));
  perfDrawDisks(s,sys);
+ drawDiskHistory(s,sys);
  const safeHistory=host?hist:[];const gh=gpu?(d.gpu_control?.history||[]).filter(p=>Number.isFinite(Date.parse(p.sampled_at))).map(p=>({at:p.sampled_at,gpu:p.utilization_percent,vram:perfRatio(p.vram_used_bytes,p.vram_total_bytes)})):[];const gpuHist=gh.length?gh:gpu?safeHistory:[];
  r10DrawCpuGraphs(h,host);
+ drawPerformanceHistory(safeHistory,ram,s,sys);
  chart('perf-gpu-chart',gpuHist,[['gpu',cssVar('--c-gpu','#2ef2c8')],['vram',cssVar('--c-vram','#8c7bff')]]);
  perfSpark('mini-cpu',safeHistory,'cpu_active',cssVar('--c-cpu','#58d5ff'));perfSpark('mini-gpu',gpuHist,'gpu',cssVar('--c-gpu','#2ef2c8'));perfSpark('mini-ram',safeHistory,'ram',cssVar('--c-ram','#ffaa33'));
  if(typeof updateBrainSlayerTelemetry==='function')updateBrainSlayerTelemetry(d,{cv,gv,ram,vram,ct,gt,host,gpu,cpu,sys});
@@ -1272,7 +1478,129 @@ function drawSystem(d){
  if(selectedPage==='network'){$('network-interfaces').replaceChildren(...(s.interfaces||[]).map(v=>{const el=node('p',`${v.name} · ${v.up?'Connected':'Down'} · link ${v.speed_mbps} Mbps`);el.append(node('div',(v.addresses||[]).join(' · '),'note'));return el}));const h=(s.history||[]).map(p=>({at:p.at,recv:mib(p.net_recv_bps),sent:mib(p.net_sent_bps)}));chart('net-chart',h,[['recv','#00e5ff'],['sent','#00ff9d']],Math.max(1,...h.map(p=>Math.max(p.recv||0,p.sent||0))))}
  $('suite-sensor-state').textContent=d.hardware?.cpu_sensors?.available?'Active and fresh':d.hardware?.cpu_sensors?.reason||'Unavailable';
 }
-render=function(d){originalRender(d);drawSystem(d);drawScience(d);drawPerformance(d);drawInventory(d);drawSensors(d);drawFabric(d);if(typeof updateTopbarAndLighting==='function')updateTopbarAndLighting(d);if(d.closure_audit?.verified){$('headline').textContent='CG closure complete · audited';$('state').textContent='Verified complete · recoupling not started';$('coordinator').textContent='Scientific workers exited successfully. The dashboard does not run CEC.'}};
+render=function(d){originalRender(d);drawSystem(d);drawScience(d);window.drawAIWork?.();drawPerformance(d);drawInventory(d);drawSensors(d);drawFabric(d);if(typeof updateTopbarAndLighting==='function')updateTopbarAndLighting(d);if(d.closure_audit?.verified){$('headline').textContent='CG closure complete · audited';$('state').textContent='Verified complete · recoupling not started';$('coordinator').textContent='Scientific workers exited successfully. The dashboard does not run CEC.'}};
+// CPU counters describe local processes. Inference rates come only from a fresh engine sample.
+function initAIWork(){
+ const work=$('science-page'),proof=$('evidence-page');
+ const log=[];
+ let sample=null,reading=false,lastEvent='',lastApps='';
+ const fmt=value=>perfNumber(value)?value.toLocaleString(undefined,{maximumFractionDigits:1}):'—';
+ const when=stamp=>new Date(stamp).toLocaleTimeString();
+ function view(page,title,other,link){
+  const old=node('div','');old.hidden=true;
+  while(page.firstChild)old.append(page.firstChild);
+  const heading=node('div','','page-heading'),jump=node('button',link);
+  jump.type='button';jump.onclick=()=>selectPage(other);
+  heading.append(node('h2',title),jump);
+  const body=node('div','','ai-content');page.append(heading,body,old);
+  page.classList.add('ai-page');
+  return {old,body,heading};
+ }
+ const activity=view(work,'Work & Agents','evidence','AI evidence');
+ const evidence=view(proof,'AI evidence','science','Work & Agents');
+ if(!document.querySelector('script[src="/portable_ui.js"]')){
+  const archive=node('button','Science archive');
+  archive.type='button';
+  archive.onclick=()=>{
+   const show=activity.old.hidden;
+   activity.old.hidden=!show;activity.body.hidden=show;
+   archive.textContent=show?'Live AI activity':'Science archive';
+   if(show&&latest)drawScience(latest);
+  };
+  activity.heading.append(archive);
+ }
+ const engine=node('section','','panel'),summary=node('div','','ai-stats'),lanes=node('div','','ai-lanes');
+ const apps=node('section','','panel'),processList=node('div','','ai-scroll');
+ const title=node('h3','Local inference'),state=node('span','','note');
+ const top=node('div','','row');top.append(title,state);
+ const message=node('p','','note');
+ engine.append(top,message,summary,lanes);
+ apps.append(node('h3','Local AI applications'),node('p','Windows process groups and memory usage. An open app alone does not establish active inference.','note'),processList);
+ activity.body.append(engine,apps);
+ const info=node('p','','note'),events=node('div','','ai-scroll'),logPanel=node('section','','panel');
+ logPanel.append(node('h3','Session observations'),info,events);
+ evidence.body.append(logPanel);
+ function table(head,rows){
+  const t=node('table','','ai-table'),h=t.createTHead().insertRow(),b=t.createTBody();
+  for(const label of head)h.append(node('th',label));
+  for(const fields of rows){
+   const line=b.insertRow();
+   for(const value of fields)line.insertCell().textContent=value;
+  }
+  return t;
+ }
+ function record(at,source,detail){
+  log.unshift([when(at),source,detail]);if(log.length>120)log.pop();
+ }
+ function observations(){
+  const s=latest?.system;
+  const groups=new Map();
+  if(perfFresh(s,5000))for(const p of s.processes||[]){
+   const name=(p.name||'').replace(/\.exe$/i,'');
+   if(!/^(hermes|basalt|codex|chatgpt|ollama( app)?|llama-server|lm studio|claude|antigravity|deus_ancilla|jan|vllm|koboldcpp|open-webui)$/i.test(name))continue;
+   const g=groups.get(name)||{count:0,ram:0,cpu:0};
+   g.count++;
+   for(const [k,val] of [['ram',p.ram_bytes],['cpu',p.cpu_percent]])g[k]=perfNumber(val)&&g[k]!==null?g[k]+val:null;
+   groups.set(name,g);
+  }
+  const rows=[...groups].sort((a,b)=>b[1].ram-a[1].ram).map(([app,g])=>[app,g.count,perfPct(g.cpu),gi(g.ram)]);
+  const signature=JSON.stringify(rows.map(r=>r.slice(0,2)).sort());
+  if(rows.length&&signature!==lastApps){
+   lastApps=signature;
+   record(Date.parse(s.sampled_at),'Windows',rows.map(r=>r[0]+' × '+r[1]).join(' · '));
+  }
+  return rows;
+ }
+ function paint(){
+  const rows=observations();
+  if(selectedPage==='evidence'){
+   info.textContent='Up to 120 samples while this window is open. These show engine activity and process changes. They do not prove task completion or output quality.';
+   events.replaceChildren(log.length?table(['Time','Source','Observation'],log):node('p','Waiting for observations.','note'));
+   return;
+  }
+  if(selectedPage!=='science'||activity.body.hidden)return;
+  processList.replaceChildren(rows.length?table(['Application','Processes','CPU','Memory'],rows):node('p',perfFresh(latest?.system,5000)?'No recognized AI applications in this sample.':'Windows counters unavailable.','note'));
+  const e=sample,ok=e?.available&&Date.now()-e.sampled_at_ms<8000;
+  if(!ok){
+   title.textContent='Local inference';state.textContent=e?.stale?'Stale sample':'No live feed';
+   message.textContent='Connect a local engine sampler to see per-lane speeds and queue depth. Windows process readings are shown separately.';
+   summary.replaceChildren();lanes.replaceChildren();return;
+  }
+  title.textContent=[e.service?.toUpperCase(),e.model].filter(Boolean).join(' · ')||'Local inference';
+  state.textContent='Sampled '+when(e.sampled_at_ms);
+  message.textContent=e.loading?'Loading model':!e.loaded?'Model not loaded':e.active_slots>0?'Processing requests':e.active_slots===0?'Idle · no active lanes':'Activity unknown';
+  const values=[['Active lanes',fmt(e.active_slots)+' / '+fmt(e.slots_total)],['Decode',fmt(e.aggregate_decode_tok_s)+' tok/s'],['Queued',fmt(e.slots_queued)],['Requests',fmt(e.requests_total)]];
+  summary.replaceChildren(...values.map(([k,v])=>{
+   const block=node('div','');block.append(node('span',k,'note'),node('strong',v));return block;
+  }));
+  lanes.replaceChildren(...e.slots.map(lane=>{
+   const box=node('div','','ai-lane');
+   const mode=lane.is_processing?(lane.state==='unknown'?'Processing':lane.state):lane.state==='idle'?'Idle':lane.state;
+   box.append(node('strong','Lane '+fmt(lane.id)+' · '+(mode||'Unknown')));
+   if(lane.is_processing){
+    box.append(node('div',fmt(lane.tok_s)+' tok/s'),node('div','Context '+fmt(lane.ctx_used)+' / '+fmt(lane.n_ctx),'note'));
+   }
+   return box;
+  }));
+ }
+ async function poll(){
+  if(document.hidden||window.DEUS_READ_ONLY||reading)return;
+  reading=true;
+  try{
+   const r=await fetch('/api/ai/activity',{cache:'no-store',signal:AbortSignal.timeout(3500)});
+   sample=r.ok?await r.json():null;
+   if(sample?.available&&sample.sampled_at_ms!==lastEvent){
+    lastEvent=sample.sampled_at_ms;
+    const active=sample.slots.filter(x=>x.is_processing).map(x=>'Lane '+fmt(x.id)+' · '+fmt(x.tok_s)+' tok/s');
+    record(lastEvent,sample.service||'Engine',[sample.model,fmt(sample.active_slots)+' active',fmt(sample.slots_queued)+' queued',fmt(sample.requests_total)+' requests',...active].filter(Boolean).join(' · '));
+   }
+  }catch{sample=null}
+  finally{reading=false;paint()}
+ }
+ window.drawAIWork=paint;
+ setInterval(poll,2000);poll();
+}
+
 let scienceSelected='cec-cg';
 function drawScience(d){
  const science=d.science||{},jobs=science.jobs||[];
@@ -1280,7 +1608,7 @@ function drawScience(d){
  const complete=jobs.filter(j=>j.state==='COMPLETED').length;
  const attention=jobs.filter(j=>['EVIDENCE_ERROR','STALE_EVIDENCE','PROCESS_UNCONFIRMED','FAILED','TERMINAL_FAILURE'].includes(j.state)).length;
  $('science-summary').replaceChildren(...[`${running} running`,`${complete} completed`,`${attention} need attention`,`Evidence ${science.sampled_at?new Date(science.sampled_at).toLocaleTimeString():'unavailable'} · 5 s cache`].map(v=>node('span',v)));
- if(selectedPage!=='science')return;
+ if(selectedPage!=='science'||$('science-summary').parentElement.hidden)return;
  const current=jobs.find(j=>j.id===scienceSelected)||jobs[0];
  $('science-jobs').replaceChildren(...jobs.map(j=>{const b=node('button','','science-job');b.setAttribute('aria-pressed',String(current?.id===j.id));b.append(node('strong',j.name),node('span',j.state.replaceAll('_',' '),'note'));b.onclick=()=>{scienceSelected=j.id;drawScience(latest)};return b}));
  if(!current){$('science-title').textContent='No science evidence available';$('science-warning').textContent=science.registry_error||'Observer has not supplied scientific job evidence yet.';return}
@@ -1299,9 +1627,37 @@ function drawScience(d){
 }
 ['process-search','process-sort','service-search'].forEach(id=>$(id).addEventListener('input',()=>latest&&drawSystem(latest)));
 let gpuToken=null,gpuState={},gpuPending=false;
-function controls(){const state=gpuState.controller?.state,ready=gpuToken&&!['NOT_ENABLED','WAITING_FOR_WINDOWS','UNAVAILABLE','STOPPED','CONTROLLER_FAILED','TUNING','PREPARED'].includes(state),risk=$('gpu-risk').checked,remote=Boolean(window.DEUS_READ_ONLY||latest?.phone_view_read_only);$('gpu-enable').disabled=remote||gpuPending||!['NOT_ENABLED','UNAVAILABLE','STOPPED','CONTROLLER_FAILED'].includes(state);$('gpu-apply').disabled=remote||gpuPending||!ready||!risk;$('gpu-reset').disabled=remote||gpuPending||!ready;$('gpu-tune').disabled=remote||gpuPending||!ready||!risk;$('gpu-cancel').disabled=remote||state!=='TUNING';document.querySelectorAll('[data-gpu-preset]').forEach(b=>b.disabled=remote||gpuPending||!ready||!risk);$('gpu-fan-duty').disabled=$('gpu-fan-mode').value!=='manual';}
-async function gpuCommand(value){if(gpuPending||!gpuToken)return;gpuPending=true;controls();try{const r=await fetch('/api/gpu/command',{method:'POST',headers:{'Content-Type':'application/json','X-Deus-Token':gpuToken},body:JSON.stringify(value),signal:AbortSignal.timeout(10000)}),d=await r.json();if(!r.ok)throw Error(d.error||r.status);$('gpu-controller-state').textContent=`${d.state} · no success claim until driver readback`; }catch(e){$('gpu-controller-state').textContent=`Command rejected: ${e.message}`;window.setTimeout(()=>gpuRefresh(),5000);return}finally{gpuPending=false;controls()}}
-async function gpuRefresh(){if(window.DEUS_READ_ONLY||latest?.phone_view_read_only){$('gpu-controller-state').textContent='Phone viewer is read-only. GPU changes require a local click.';gpuToken=null;controls();return}try{const r=await fetch('/api/gpu',{cache:'no-store',signal:AbortSignal.timeout(5000)}),d=await r.json();if(!r.ok)throw Error(d.error||r.status);gpuState=d;gpuToken=d.request_token;const p=d.sample||{},c=d.controller||{};$('gpu-control-device').textContent=p.available?`${p.name} · driver ${p.driver} · ${p.temperature_c} °C · ${p.elevated?'elevated':'dashboard unprivileged'}`:p.error;$('gpu-settings-readback').textContent=p.core_offset?`Live readback: core ${p.core_offset.current} MHz offset · memory ${p.memory_offset?.current??'?'} MHz offset · power ${p.power?.current_w??'?'} W · fans ${(p.fans?.values||[]).map(f=>`${f.index}: ${f.duty}% ${f.policy===1?'manual':'firmware'}`).join(', ')}`:'Driver capabilities unavailable';$('gpu-controller-state').textContent=`Controller: ${c.state}\n${c.error||c.note||c.reason||''}${c.rollback?'\nRollback: '+c.rollback.state:''}`;if(c.state==='TUNING'){$('tune-progress').value=c.completed_trials||0;$('tune-result').textContent=`Trial ${(c.completed_trials||0)+1} / 12 · +${c.offset_mhz??0} MHz · ${Math.round(c.elapsed_seconds||0)} s · ${c.temperature_c??'?'} °C`}if(['CANDIDATE_MEASURED','NO_CONSISTENT_GAIN'].includes(c.state)){$('tune-progress').value=12;$('tune-result').textContent=`${c.state} · candidate +${c.selected_core_offset_mhz} MHz\nSynthetic kernel ratio ${c.kernel_speedup?.toFixed(3)}×; stock restored. Not game/CEC qualified.\nSaved under your LocalAppData / DeusTaskManager / GPU.`}controls()}catch(e){gpuToken=null;$('gpu-controller-state').textContent=`GPU controls unavailable: ${e.message}`;controls()}}
+const gpuCanEnable=new Set(['NOT_ENABLED','UNAVAILABLE','STOPPED','CONTROLLER_FAILED','ENABLE_CANCELLED_OR_FAILED']);
+const gpuReady=new Set(['READY','IDLE','APPLIED_READBACK_VERIFIED','CANDIDATE_MEASURED','NO_CONSISTENT_GAIN','FIRMWARE_FANS_RESTORED']);
+let lastGpuError='';
+
+function controls(){
+ const c=gpuState.controller||{}, state=c.state;
+ const remote=Boolean(window.DEUS_READ_ONLY||latest?.phone_view_read_only);
+ const available=Boolean(!remote&&gpuToken&&!gpuPending);
+ const ready=available&&gpuReady.has(state)&&!gpuState.competing_controllers?.length, risk=$('gpu-risk').checked;
+ $('gpu-enable').disabled=!available||!gpuCanEnable.has(state);
+ $('gpu-reset').disabled=!available||!!gpuState.competing_controllers?.length||(!gpuReady.has(state)&&!['RECOVERY_REQUIRED','FAILED'].includes(state));
+ $('gpu-apply').disabled=$('gpu-tune').disabled=!ready||!risk;
+ $('gpu-cancel').disabled=remote||!gpuToken||state!=='TUNING';
+ document.querySelectorAll('[data-gpu-preset]').forEach(b=>b.disabled=!ready||!risk);
+ $('gpu-fan-duty').disabled=$('gpu-fan-mode').value!=='manual';
+ const measured=$('gpu-apply-measured');
+ if(measured)measured.disabled=!ready||!risk||state!=='CANDIDATE_MEASURED'||c.profile!=='Gaming'||
+  c.uuid!==gpuState.sample?.uuid||c.driver!==gpuState.sample?.driver;
+ const access=$('preset-access');
+ if(access)access.textContent=!gpuToken?'GPU commands unavailable.':gpuState.competing_controllers?.length?'Blocked by '+gpuState.competing_controllers.join(', ')+'.':!gpuReady.has(state)?
+  'Controller: '+(state||'unknown')+'. See Manual GPU control.':!risk?
+  'Accept the risk in Manual GPU control to use presets or measured tuning.':
+  'Manual GPU jobs lock out automatic GPU changes. CPU tuning stays independent.';
+ window.refreshGpuLink?.();
+}
+async function gpuCommand(value){if(gpuPending||!gpuToken)return;lastGpuError='';gpuPending=true;controls();try{const r=await fetch('/api/gpu/command',{method:'POST',headers:{'Content-Type':'application/json','X-Deus-Token':gpuToken},body:JSON.stringify(value),signal:AbortSignal.timeout(10000)}),d=await r.json();if(!r.ok)throw Error(d.error||r.status);$('gpu-controller-state').textContent=`${d.state} · no success claim until driver readback`; }catch(e){lastGpuError='Command rejected: '+e.message;$('gpu-controller-state').textContent=lastGpuError;window.setTimeout(()=>gpuRefresh(),5000);return}finally{gpuPending=false;controls()}}
+async function gpuRefresh(){if(window.DEUS_READ_ONLY||latest?.phone_view_read_only){$('gpu-controller-state').textContent='Phone viewer is read-only. GPU changes require a local click.';gpuToken=null;controls();return}try{const r=await fetch('/api/gpu',{cache:'no-store',signal:AbortSignal.timeout(5000)}),d=await r.json();if(!r.ok)throw Error(d.error||r.status);gpuState=d;gpuToken=d.request_token;const p=d.sample||{},c=d.controller||{};$('gpu-control-device').textContent=p.available?`${p.name} · driver ${p.driver} · ${p.temperature_c} °C · ${p.elevated?'elevated':'dashboard unprivileged'}`:(p.error||p.reason||'GPU telemetry unavailable');$('gpu-settings-readback').textContent=p.core_offset?`Live readback: core ${p.core_offset.current} MHz offset · memory ${p.memory_offset?.current??'?'} MHz offset · power ${p.power?.current_w??'?'} W · fans ${(p.fans?.values||[]).map(f=>`${f.index}: ${f.duty}% ${f.policy===1?'manual':'firmware'}`).join(', ')}`:'Driver capabilities unavailable';$('gpu-controller-state').textContent=`Controller: ${c.state}\n${c.error||c.note||c.reason||''}${c.rollback?'\nRollback: '+c.rollback.state:''}`;if(!['TUNING','CANDIDATE_MEASURED','NO_CONSISTENT_GAIN'].includes(c.state)){
+ $('tune-progress').value=0;
+ $('tune-result').textContent=c.error||'';
+}
+if(c.state==='TUNING'){$('tune-progress').value=c.completed_trials||0;$('tune-result').textContent=`Trial ${(c.completed_trials||0)+1} / 12 · +${c.offset_mhz??0} MHz · ${Math.round(c.elapsed_seconds||0)} s · ${c.temperature_c??'?'} °C`}if(['CANDIDATE_MEASURED','NO_CONSISTENT_GAIN'].includes(c.state)){$('tune-progress').value=12;$('tune-result').textContent=`${c.state} · candidate +${c.selected_core_offset_mhz} MHz\nSynthetic kernel ratio ${c.kernel_speedup?.toFixed(3)}×; stock restored. Not game/CEC qualified.\nSaved under your LocalAppData / DeusTaskManager / GPU.`}controls()}catch(e){gpuToken=null;$('gpu-controller-state').textContent=`GPU controls unavailable: ${e.message}`;controls()}}
 $('gpu-risk').onchange=controls;$('gpu-fan-mode').onchange=controls;$('gpu-enable').onclick=()=>gpuCommand({action:'enable'});$('gpu-reset').onclick=()=>gpuCommand({action:'reset',acknowledge_risk:true});$('gpu-apply').onclick=()=>{const settings={core_offset_mhz:Number($('core-offset').value),memory_offset_mhz:Number($('memory-offset').value),power_limit_w:Number($('power-limit').value),fan_mode:$('gpu-fan-mode').value};if(settings.fan_mode==='manual')settings.fan_percent=Number($('gpu-fan-duty').value);gpuCommand({action:'apply',settings,acknowledge_risk:$('gpu-risk').checked})};$('gpu-tune').onclick=()=>{if(confirm('Save work and close GPU applications. Start up to six minutes of synthetic GPU load with temporary core offsets? This is not scientific/game stability qualification. Stock settings will be restored.'))gpuCommand({action:'tune',profile:$('tune-profile').value,acknowledge_risk:$('gpu-risk').checked})};$('gpu-cancel').onclick=()=>gpuCommand({action:'cancel'});
 for(const name of ['Stock','Gaming','Developing','Science','Math','Quiet']){const b=node('button',name);b.dataset.gpuPreset=name;b.disabled=true;b.onclick=()=>gpuCommand({action:'preset',profile:name,acknowledge_risk:$('gpu-risk').checked});b.onmouseenter=()=>$('preset-description').textContent=gpuState.presets?.[name]?.description||'Policy preset; no measured speed claim';$('gpu-presets').append(b)}
 // Register Lighting Studio before navigation initialization so it joins the Win11 vertical rail.
@@ -1329,15 +1685,16 @@ panel('lighting','Lighting Studio',heading('Lighting Studio','BrainSlayer Neon &
   '</div>'+
  '</div>');
 // Preserve explicit legacy URLs; performance is the new default.
-initPerformanceNavigation();initR10CpuGraphs();initInventoryNavigation();initR3();initR7();initR8Units();$('perf-spec-open').onclick=()=>selectInventory('cpu');document.body.classList.remove('graph-only');
+initPerformanceNavigation();initR10CpuGraphs();initPerformanceHistory();initChartLayout();initInventoryNavigation();initR3();initR7();initR8Units();$('perf-spec-open').onclick=()=>selectInventory('cpu');document.body.classList.remove('graph-only');
 selectPage((typeof requestedPage==='undefined'?new URLSearchParams(location.search).get('tab'):requestedPage)||'performance');
+initAIWork();
+for(const page of document.querySelectorAll('#pages>.page'))page.tabIndex=0;
 if(new URLSearchParams(location.search).get('view')==='graphs')setGraphOnly(true);
 gpuRefresh();setInterval(()=>{if(!document.hidden)gpuRefresh()},2000);
 // Keyboard navigation also applies to the vertical Windows 11 sidebar tabs.
 document.querySelectorAll('[role="tab"]').forEach(button=>button.onkeydown=e=>{const tabs=[...document.querySelectorAll('[role="tab"]:not([hidden])')],i=tabs.indexOf(button);let next;if(e.key==='ArrowRight'||e.key==='ArrowDown')next=tabs[(i+1)%tabs.length];if(e.key==='ArrowLeft'||e.key==='ArrowUp')next=tabs[(i+tabs.length-1)%tabs.length];if(e.key==='Home')next=tabs[0];if(e.key==='End')next=tabs[tabs.length-1];if(next){e.preventDefault();next.click();next.focus()}});
 const applyMeasured=node('button','Apply measured Gaming candidate');applyMeasured.id='gpu-apply-measured';applyMeasured.disabled=true;$('tune-result').after(applyMeasured);
 applyMeasured.onclick=()=>{const c=gpuState.controller||{},p=gpuState.sample||{};if(c.state!=='CANDIDATE_MEASURED'||c.profile!=='Gaming'||c.uuid!==p.uuid||c.driver!==p.driver)return;if(confirm(`Apply measured +${c.selected_core_offset_mhz} MHz Gaming candidate? This passed only a short synthetic fixture, not game or scientific stability qualification.`))gpuCommand({action:'apply',settings:c.settings,acknowledge_risk:$('gpu-risk').checked})};
-setInterval(()=>{if(document.hidden)return;const c=gpuState.controller||{};applyMeasured.disabled=Boolean(window.DEUS_READ_ONLY)||!$('gpu-risk').checked||c.state!=='CANDIDATE_MEASURED'||c.profile!=='Gaming';if(c.state==='RECOVERY_REQUIRED'){$('gpu-apply').disabled=true;$('gpu-tune').disabled=true;document.querySelectorAll('[data-gpu-preset]').forEach(b=>b.disabled=true)}if(c.state==='ENABLE_CANCELLED_OR_FAILED')$('gpu-enable').disabled=Boolean(window.DEUS_READ_ONLY);},1000);
 
 /* ==========================================================================
    R11 BRAINSLAYER OS // WIN11 SIDEBAR, 3D ARC GAUGES, 2.5D CYBER-RIG & RGB
@@ -1389,7 +1746,7 @@ function initWin11Sidebar(){
   tuning:['Tuner & Fans','<svg viewBox="0 0 20 20" width="17" height="17"><path d="M4 5h12M4 10h12M4 15h12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="8" cy="5" r="2" fill="#0d131f" stroke="currentColor" stroke-width="1.6"/><circle cx="13" cy="10" r="2" fill="#0d131f" stroke="currentColor" stroke-width="1.6"/><circle cx="7" cy="15" r="2" fill="#0d131f" stroke="currentColor" stroke-width="1.6"/></svg>'],
   lighting:['Lighting Studio','<svg viewBox="0 0 20 20" width="17" height="17"><polygon points="10,2 17.5,7.5 14.6,16.5 5.4,16.5 2.5,7.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10 5.5 L12.6 10 L9.4 10.6 L11.4 14.8 L7.6 10 L10.3 9.4 Z" fill="currentColor"/></svg>'],
   science:['Work & Agents','<svg viewBox="0 0 20 20" width="17" height="17"><circle cx="10" cy="10" r="2.4" fill="currentColor"/><circle cx="4" cy="5" r="1.7" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="16" cy="5" r="1.7" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="4" cy="15" r="1.7" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="16" cy="15" r="1.7" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5.5 6.1 8.2 8.5M14.5 6.1 11.8 8.5M5.5 13.9 8.2 11.5M14.5 13.9 11.8 11.5" stroke="currentColor" stroke-width="1.3"/></svg>'],
-  evidence:['Evidence','<svg viewBox="0 0 20 20" width="17" height="17"><path d="M10 2.2 16.5 5v4.8c0 4.1-2.7 6.9-6.5 8.1-3.8-1.2-6.5-4-6.5-8.1V5L10 2.2Z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m7.3 10.1 1.9 2 3.7-3.9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>'],
+  evidence:['AI Evidence','<svg viewBox="0 0 20 20" width="17" height="17"><path d="M10 2.2 16.5 5v4.8c0 4.1-2.7 6.9-6.5 8.1-3.8-1.2-6.5-4-6.5-8.1V5L10 2.2Z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m7.3 10.1 1.9 2 3.7-3.9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>'],
   settings:['Settings','<svg viewBox="0 0 20 20" width="17" height="17"><circle cx="10" cy="10" r="2.7" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 2.3v2.1M10 15.6v2.1M2.3 10h2.1M15.6 10h2.1M4.5 4.5l1.5 1.5M14 14l1.5 1.5M15.5 4.5 14 6M6 14l-1.5 1.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>']
  };
  const groups={performance:'TELEMETRY',tuning:'HARDWARE CTRL',science:'COMMAND & AUDIT'};
@@ -1411,12 +1768,21 @@ function initWin11Sidebar(){
    collapseBtn.setAttribute('aria-pressed',String(deusUiState.navCollapsed));
   }
  };
- applyNavCollapsed(deusUiState.navCollapsed);
+ // A collapsed desktop rail becomes invisible in the phone layout.
+ // Keep the phone toggle independent so resizing never strands navigation.
+ const narrow=matchMedia('(max-width:700px)');
+ let desktopCollapsed=deusUiState.navCollapsed;
+ const resizeNav=()=>applyNavCollapsed(narrow.matches?false:desktopCollapsed);
+ narrow.addEventListener('change',resizeNav);
+ resizeNav();
  if(collapseBtn){
   collapseBtn.addEventListener('click',e=>{
    e.preventDefault();
    applyNavCollapsed(!document.body.classList.contains('nav-collapsed'));
-   deusSaveJson(deusUiPrefKey,deusUiState);
+   if(!narrow.matches){
+    desktopCollapsed=deusUiState.navCollapsed;
+    deusSaveJson(deusUiPrefKey,deusUiState);
+   }
    if(latest){scheduleRender(latest);setTimeout(()=>latest&&scheduleRender(latest),180)}
   });
  }
@@ -1957,7 +2323,8 @@ async function sendCommand(payload){
   const data=await response.json().catch(()=>({}));
   if(!response.ok){toast('⚡ Ancilla',data.error||('command HTTP '+response.status),'bad');return}
   if(data&&Number.isFinite(data.seq)){anc.lastAppliedSeq=Math.max(anc.lastAppliedSeq,data.seq);consumeEvent(data)}
-  pollStatus(true);
+  await pollStatus(true);
+  return data;
  }catch(error){toast('⚡ Ancilla',error.message,'bad')}
 }
 function updateVoiceButton(){
@@ -2118,7 +2485,8 @@ function initAncilla(){
    if(payload.action==='set_stance'){
     const lock=document.getElementById('ancilla-gpu-lock');
     const hyg=document.getElementById('ancilla-hygiene');
-    payload.respect_manual_gpu=lock?lock.checked:true;
+    if(window.ancillaLockPending)return;
+    if(!window.ancillaLivePolicy)payload.respect_manual_gpu=lock?lock.checked:true;
     payload.include_hygiene=hyg?hyg.checked:false;
    }
    sendCommand(payload);
@@ -2286,7 +2654,7 @@ function injectTunerPanel(){
  // textContent / createElement elsewhere, so this innerHTML is XSS-safe by construction.
  panel.innerHTML=
   '<div class="row"><h3>⚡ Ancilla Base-State &amp; AI Auto-Tuner</h3><span class="badge" id="ancilla-stance-badge">BASELINE</span></div>'+
-  '<p class="note">Real base-state tuning — power plan (powrprof), kernel timer tick (ntdll/winmm on a dedicated thread), hybrid silicon steering &amp; GPU presets — explicitly separate from workload hygiene. Zero powershell/powercfg/wmic subprocesses. 0 MiB VRAM.</p>'+
+  '<p class="note">A stance sets the Windows power plan, timer and CPU scheduling. GPU presets require an unlocked, active controller.</p>'+
   '<div class="ancilla-readout-strip">'+
    '<div class="ancilla-readout"><span class="ro-k">Active Power Plan</span><span class="ro-v" id="ancilla-ro-power">—</span></div>'+
    '<div class="ancilla-readout"><span class="ro-k">Kernel Timer Tick</span><span class="ro-v" id="ancilla-ro-timer">—</span></div>'+
@@ -2300,24 +2668,67 @@ function injectTunerPanel(){
    '<button class="ancilla-stance-btn restore" type="button" id="ancilla-restore">Restore Baseline</button>'+
   '</div>'+
   '<div class="ancilla-opt-row">'+
-   '<label><input type="checkbox" id="ancilla-gpu-lock" checked> Lock Manual GPU Settings (keep my manual clocks/power)</label>'+
+   '<label><input type="checkbox" id="ancilla-gpu-lock" checked disabled aria-describedby="gpu-link-note"> Lock Manual GPU Settings (keep my manual clocks/power)</label>'+
    '<label><input type="checkbox" id="ancilla-hygiene"> Run Workload Hygiene (RAM trim + background priority) with stance</label>'+
    '<span class="ancilla-switch" id="ancilla-autopilot" role="button" tabindex="0" aria-pressed="false" title="AI Workload Autopilot — 4s cadence, 20s hysteresis cooldown, manual GPU lock preserved"><span class="sw-track"><span class="sw-dot"></span></span> AI Autopilot</span>'+
    '<span class="ancilla-regime-pill" id="ancilla-regime">idle</span>'+
    '<span class="small muted" id="ancilla-cooldown"></span>'+
   '</div>'+
+  '<div class="tuner-status" id="gpu-link"><span role="status" id="gpu-link-note">Checking GPU controller…</span><button type="button" id="gpu-link-enable" hidden>Enable controller</button></div>'+
   '<div id="ancilla-receipt" class="ancilla-receipt" hidden></div>';
  const grid=page.querySelector('.tuner-grid');
  if(grid)page.insertBefore(panel,grid);else page.prepend(panel);
  const lock=$v('ancilla-gpu-lock'),hyg=$v('ancilla-hygiene'),auto=$v('ancilla-autopilot');
- panel.querySelectorAll('[data-stance]').forEach(btn=>btn.addEventListener('click',()=>{
-  V1.sendCommand({action:'set_stance',stance:btn.dataset.stance,respect_manual_gpu:lock?lock.checked:true,include_hygiene:hyg?hyg.checked:false});
+ const links=node('nav','','tuner-links');
+ links.setAttribute('aria-label','Tuner sections');
+ for(const [title,target] of [['Ancilla',panel],['Manual GPU',$v('gpu-manual')],['Profiles & Automatic Tuner',$v('gpu-profiles')],['Fans',grid.querySelector('.fan-control-panel')]]){
+  if(!target)continue;
+  target.tabIndex=-1;
+  const link=node('button',title);
+  link.type='button';
+  link.onclick=()=>{target.scrollIntoView({block:'start'});target.focus({preventScroll:true})};
+  link.dataset.section=title;
+  links.append(link);
+ }
+ panel.before(links);
+ $v('auto-controls').append(auto,$v('ancilla-regime'),$v('ancilla-cooldown'));
+ $v('gpu-link-enable').onclick=()=>$v('gpu-enable').click();
+ lock.onchange=async()=>{
+  const choice=lock.checked;
+  lastGpuError='';
+  if(!window.ancillaLivePolicy){
+   stagedLock=choice;
+   refreshLink();
+   return;
+  }
+  window.ancillaLockPending=true;
+  refreshLink();
+  try{
+   const reply=await V1.sendCommand({action:'set_gpu_lock',respect_manual_gpu:choice});
+   if(reply?.ok&&reply.respect_manual_gpu===choice)base.respect_manual_gpu=choice;
+   else V1.toast('GPU lock','Change not confirmed. Check Ancilla status.','bad');
+  }finally{
+   window.ancillaLockPending=false;
+   refreshLink();
+  }
+ };
+ page.querySelectorAll('[data-stance]').forEach(btn=>btn.addEventListener('click',async()=>{
+  if(window.ancillaLockPending||stanceBusy)return;
+  const payload={action:'set_stance',stance:btn.dataset.stance,include_hygiene:hyg.checked};
+  if(!window.ancillaLivePolicy)payload.respect_manual_gpu=lock.checked;
+  lastGpuError='';
+  stanceBusy=true;
+  refreshLink();
+  try{
+   const reply=await V1.sendCommand(payload);
+   if(reply?.result?.base_state_receipt)stagedLock=null;
+  }finally{stanceBusy=false;refreshLink()}
  }));
  const restore=$v('ancilla-restore');
  if(restore)restore.addEventListener('click',()=>V1.sendCommand({action:'restore_baseline'}));
  const toggleAuto=()=>{
   const on=auto.getAttribute('aria-pressed')!=='true';
-  auto.setAttribute('aria-pressed',String(on));
+  if(window.ancillaLockPending)return;
   V1.sendCommand({action:'toggle_autopilot',enable:on});
  };
  if(auto){
@@ -2329,6 +2740,10 @@ function injectTunerPanel(){
 /* ---- Status-driven rendering (hooked from v1 renderAncilla) ---- */
 window.__ancillaV2Render=(data)=>{
  const bs=data.base_state||{},rb=bs.readback||{},topo=rb.topology||{},ap=bs.autopilot||{};
+ const auto=$v('ancilla-autopilot');
+ base=bs;
+ window.ancillaLivePolicy=typeof bs.gpu_controller_state==='string';
+ refreshLink();
  setText('ancilla-ro-power',rb.power_scheme||'unknown');
  const timer=$v('ancilla-ro-timer');
  if(timer){
@@ -2337,14 +2752,9 @@ window.__ancillaV2Render=(data)=>{
   timer.className='ro-v'+(Number.isFinite(t)&&t<=1.5?' good':'');
  }
  setText('ancilla-ro-topo',topo.homogeneous?((topo.p_count||'?')+' logical · homogeneous'):((topo.p_count||'?')+' P / '+(topo.e_count||'?')+' E · '+((rb.ecoqos_pids||[]).length)+' EcoQoS steered'));
- const gpuEl=$v('ancilla-ro-gpu');
- if(gpuEl){
-  gpuEl.textContent=bs.respect_manual_gpu?'Manual Lock 🔒':('AI-Linked'+(Number.isFinite(rb.gpu_power_w)?' · '+Math.round(rb.gpu_power_w)+' W':'')+(Number.isFinite(rb.gpu_core_offset_mhz)?' · '+(rb.gpu_core_offset_mhz>0?'+':'')+rb.gpu_core_offset_mhz+' MHz':''));
-  gpuEl.className='ro-v'+(bs.respect_manual_gpu?'':' good');
- }
  const badge=$v('ancilla-stance-badge');
  if(badge){badge.textContent=bs.stance?String(bs.stance).toUpperCase():'BASELINE';badge.className='badge'+(bs.stance?'':'')}
- document.querySelectorAll('#ancilla-tuner-panel [data-stance]').forEach(btn=>{
+ document.querySelectorAll('#tuning-page [data-stance]').forEach(btn=>{
   btn.setAttribute('data-stance-active',String(bs.stance===btn.dataset.stance));
  });
  if(auto){
@@ -2387,13 +2797,66 @@ if(benchBtn)benchBtn.addEventListener('click',()=>{
  },0);
 });
 
-/* ---- Manual GPU apply auto-checks the AI lock ---- */
-const gpuApply=$v('gpu-apply');
-if(gpuApply)gpuApply.addEventListener('click',()=>{
+let base={},stagedLock=null,stanceBusy=false;
+function refreshLink(){
  const lock=$v('ancilla-gpu-lock');
- if(lock)lock.checked=true;
-});
-
+ if(!lock||V1.isRemote())return;
+ const state=gpuState.controller?.state||base.gpu_controller_state||'UNKNOWN';
+ const portable=gpuState.controls_available===false||state==='NOT_CONFIGURED'||state==='NO_BROKER';
+ const known=typeof base.respect_manual_gpu==='boolean';
+ const pending=Boolean(window.ancillaLockPending);
+ if(!pending)lock.checked=stagedLock??(base.respect_manual_gpu!==false);
+ lock.disabled=!known||pending||stanceBusy||portable;
+ const conflict=gpuState.competing_controllers?.join(', ');
+ const ready=Boolean(gpuToken&&gpuReady.has(state)&&!conflict);
+ const enable=$v('gpu-link-enable');
+ enable.hidden=portable||!gpuCanEnable.has(state);
+ enable.disabled=$v('gpu-enable').disabled;
+ const label=$v('ancilla-ro-gpu');
+ let status,detail;
+ if(portable){
+  status='Monitor only';
+  detail='This copy has no GPU or fan controller. Ancilla profiles and Autopilot tune Windows CPU settings only.';
+ }else if(!known){
+  status='Checking policy';
+  detail='Waiting for local Ancilla status.';
+ }else if(pending){
+  status='Saving policy';
+  detail='Waiting for Ancilla to confirm the lock.';
+ }else{
+  status=base.respect_manual_gpu?'Manual lock':'Unlocked';
+  if(!ready)status+=' · '+(conflict?'conflict':gpuCanEnable.has(state)?'offline':'not ready');
+  if(conflict)detail='GPU writes blocked by '+conflict+'. Close the other controller before using GPU presets. CPU profiles remain available.';
+  else if(state==='FAILED')detail='Last GPU job failed: '+(gpuState.controller?.error||'See the controller readback.')+' Resolve the cause before restoring stock settings.';
+  else if(!gpuToken)detail='GPU control connection unavailable. Check the local dashboard.';
+  else if(gpuCanEnable.has(state))detail='Controller off. Enable it, approve Windows, then select a stance. Enabling alone leaves GPU settings unchanged.';
+  else if(state==='WAITING_FOR_WINDOWS')detail='Waiting for Windows administrator approval. No preset has been applied.';
+  else if(state==='RECOVERY_REQUIRED')detail='Recovery required. Only Restore Stock is available.';
+  else if(!ready)detail='GPU controller: '+state+'. Automatic GPU changes are unavailable.';
+  else if(base.respect_manual_gpu)detail='Controller ready. Manual lock protects your GPU from stance and Autopilot changes.';
+  else detail='Controller ready. A stance can now request a GPU preset. Check the job result below for driver verification.';
+  if(stagedLock!==null)detail='Pending: select a stance to '+(stagedLock?'lock':'unlock')+' GPU changes on this session. '+detail;
+ }
+ label.textContent=status;
+ label.className='ro-v'+(ready&&!lock.checked&&!pending?' good':!ready?' warn':'');
+ setText('gpu-link-note',lastGpuError?lastGpuError+' '+detail:detail);
+ $v('gpu-link').dataset.warn=String(!ready||!!lastGpuError);
+ setText('tuner-scope',portable?'CPU tuning · GPU monitoring only':'Local controls · GPU access requires Windows approval');
+ const job=base.gpu_job;
+ setText('profile-job',lastGpuError||(job?'Last GPU job · '+job.action+' '+(job.profile||'')+' · '+job.state.replaceAll('_',' '):''));
+ const mode=base.autopilot?.enabled?(base.autopilot.paused?'Autopilot paused':'Autopilot on'):'Manual stance';
+ setText('profile-mode',known?mode+' · '+(base.stance||'Baseline')+'. '+(ready&&!lock.checked?'The selected stance requests the GPU preset shown.':'Profiles tune Windows only until GPU control is available and unlocked.'):'Connecting to Ancilla…');
+ if(portable)setText('profile-mode',mode+' · '+(base.stance||'Baseline')+'. Select a CPU profile or let Ancilla adapt to your workload.');
+ for(const button of document.querySelectorAll('#tuning-page [data-stance]')){
+  button.disabled=!known||pending||stanceBusy;
+  const subtitle=button.querySelector('small');
+  if(subtitle)subtitle.textContent=ready&&!lock.checked?{apex:'Stock',balanced:'Developing',cryo:'Quiet'}[button.dataset.stance]:{apex:'Low latency',balanced:'Adaptive',cryo:'Efficiency'}[button.dataset.stance];
+ }
+ for(const item of document.querySelectorAll('#gpu-manual,#gpu-workloads,.fan-control-panel,.tuner-links [data-section="Manual GPU"],.tuner-links [data-section="Fans"]'))item.hidden=portable;
+ lock.closest('label').hidden=portable;
+ $v('tuning-page').classList.toggle('monitor-only',portable);
+}
+window.refreshGpuLink=refreshLink;
 injectTunerPanel();
 })();
 

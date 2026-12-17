@@ -1,4 +1,4 @@
-# BS Task Manager 0.12.0 — Ancilla AI & Tuner Quick-Start Guide
+# BS Task Manager 0.12.1 — Ancilla AI & Tuner Quick-Start Guide
 
 **Zero-install, zero-cloud, 0 MiB GPU VRAM Windows hardware dashboard.**  
 BrainSlayer OS · DNAi Task Manager Suite · EMP Software (Estrella Metal Productions)
@@ -13,6 +13,22 @@ BrainSlayer OS · DNAi Task Manager Suite · EMP Software (Estrella Metal Produc
 2. The dashboard opens automatically at **`http://127.0.0.1:8768`**.
 3. **Replay the BrainSlayer Eclipse intro:** Click the **skull emblem** in the top bar anytime to replay the 4.75-second articulated intro and roar.
 4. **Clean exit:** Open **Settings → Exit this Task Manager**, or run `"BS Task Manager.exe" --stop` from a terminal.
+
+---
+
+## Arrange your Performance charts
+
+1. Open **Performance** and select **Customize**. Check the charts you want to see and clear the ones you want to hide.
+2. Use **↑** and **↓** beside a chart to move it. Choose **Save layout** to apply the changes. The dashboard saves the layout in this browser when local storage is available.
+3. To restore all charts in the original order, choose **Reset layout**, then **Save layout**. **Cancel** discards pending changes.
+
+**RAM** tracks memory use over the last minute. **Wi-Fi** shows wireless traffic when Windows provides separate wireless counters. If the heading reads **Network · all adapters**, the totals include wired and virtual adapters too. Each **Disk** chart shows read and write rates for one physical drive. Drive letters on the same chart share that drive.
+
+## Read local AI activity
+
+**Work & Agents** groups local AI processes. A running process can be idle. When a local Hermes sampler supplies live inference data, inspect the lanes to see which ones are processing requests.
+
+**AI Evidence** keeps up to 120 recent samples in this browser. Use the history to review activity over time. It excludes prompts and generated replies, so it cannot establish what an agent produced or whether a task succeeded.
 
 ---
 
@@ -79,7 +95,7 @@ Ancilla runs **100% locally on your CPU** (`0 MiB GPU VRAM`, zero cloud calls, z
 
 Open **Tuner & Fans** to access the **⚡ Ancilla Base-State & AI Auto-Tuner**. It uses in-process Win32 APIs (`powrprof` for power plans, `ntdll`/`winmm` for kernel timer resolution on a dedicated thread, and `GetSystemCpuSetInformation` / EcoQoS for hybrid P/E-core steering) with zero PowerShell/powercfg subprocesses and `0 MiB VRAM`.
 
-Every stance change renders a live **Before → After base-state receipt** so you can see exactly what changed.
+Scroll the page or use the section links to jump between **Ancilla** and **Profiles & Automatic Tuner**. After applying a stance, check the **Before → After** receipt to see which changes took effect.
 
 ### Base-State Stances
 
@@ -90,7 +106,7 @@ Every stance change renders a live **Before → After base-state receipt** so yo
 
 ### Tuner Options
 
-- **Lock Manual GPU Settings** *(checked by default)*: Protects your manual GPU clocks and power limits whenever you switch stances or run Autopilot. Uncheck only if you want stances to request GPU presets (`Stock` / `Balanced: Developing` / `Quiet`) when a compatible local GPU controller is active. Clicking manual GPU Apply automatically re-checks this lock.
+- **GPU Base State** shows **Monitor only** in both the portable ZIP and the installer. These builds can show GPU readings, but they omit GPU and fan controls, including **Lock Manual GPU Settings**. Applying a stance leaves GPU clocks, power limits and fan curves unchanged.
 - **Run Workload Hygiene with stance** *(unchecked by default)*: Optionally trims background working-set RAM and lowers background process priority classes alongside a stance change (tracked separately from base-state tuning).
 
 ### AI Autopilot (Opt-In Toggle, Off by Default)
@@ -101,7 +117,7 @@ When enabled, **AI Autopilot** evaluates telemetry every **4 seconds** with a **
 - **Prolonged idle** (< 8% CPU and < 10% GPU for ≥ 60 s) → **Cryo**
 - **Elevated thermals** (CPU ≥ 84 °C or GPU ≥ 80 °C while load < 30%) → **Balanced**
 
-Your **Lock Manual GPU Settings** choice stays preserved while Autopilot is enabled.
+Autopilot can use GPU activity to choose a Windows CPU profile. Both public builds leave GPU and fan settings unchanged.
 
 ### `0-FX BENCH` (Zero-Overhead Mode)
 

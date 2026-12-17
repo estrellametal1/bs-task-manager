@@ -401,6 +401,14 @@ STANCE_POWER_CHAIN = {
     "cryo": ("power saver", "balanced"),
 }
 STANCE_GPU_PRESET = {"apex": "Stock", "balanced": "Developing", "cryo": "Quiet"}
+GPU_PRESET_READY = frozenset({
+    "READY", "IDLE", "APPLIED_READBACK_VERIFIED", "CANDIDATE_MEASURED",
+    "NO_CONSISTENT_GAIN", "FIRMWARE_FANS_RESTORED",
+})
+GPU_JOB_STATES = frozenset({
+    "PREPARED", "TUNING", "CANDIDATE_MEASURED", "NO_CONSISTENT_GAIN",
+    "APPLIED_READBACK_VERIFIED", "RECOVERY_REQUIRED", "FAILED",
+})
 NON_TUNED_BOUNDARIES = [
     "No Vcore / voltage changes",
     "No BIOS multipliers",
@@ -1660,6 +1668,9 @@ class AncillaService:
         self._baseline: dict[str, Any] | None = None      # captured ONCE before first modification
         self._touched: dict[int, dict[str, Any]] = {}    # pid -> original affinity/ecoqos/priority
         self._respect_manual_gpu = True                  # manual GPU offsets/power are NEVER clobbered by default
+        self._gpu_policy_lock = threading.Lock()
+        self._gpu_policy_revision = 0
+        self._gpu_job: dict[str, Any] | None = None
         self._include_hygiene = False                    # workload hygiene is opt-in & separately receipted
         self._last_receipt: dict[str, Any] | None = None
         self._last_stance_at: str | None = None
@@ -1761,7 +1772,8 @@ class AncillaService:
         state: dict[str, Any] = {"stance": self._stance, "power_scheme": None, "power_scheme_guid": None,
                                  "timer_ms": _timer_ms_now(), "topology": self.topology(),
                                  "ecoqos_pids": [], "steered_pids": sorted(self._touched.keys()),
-                                 "gpu_power_w": None, "gpu_core_offset_mhz": None}
+                                 "gpu_power_w": None, "gpu_core_offset_mhz": None,
+                                 "gpu_controller_state": "NO_BROKER" if self.gpu is None else "UNKNOWN"}
         if os.name == "nt":
             guid = _active_power_guid()
             state["power_scheme_guid"] = guid
@@ -1780,7 +1792,15 @@ class AncillaService:
             state["ecoqos_pids"] = sorted(eco)
         if self.gpu is not None:
             try:
-                sample = (self.gpu.snapshot() or {}).get("sample") or {}
+                with self._gpu_policy_lock:
+                    snapshot = self.gpu.snapshot() or {}
+                    observed = self._controller_state(snapshot)
+                    state["gpu_controller_state"] = observed
+                    job = self._gpu_job
+                    if (job and observed in GPU_JOB_STATES
+                            and job["id"] == (snapshot.get("controller") or {}).get("id")):
+                        job["state"] = observed
+                sample = snapshot.get("sample") or {}
                 if sample.get("available"):
                     power = sample.get("power") or {}
                     offset = sample.get("core_offset") or {}
@@ -1992,6 +2012,48 @@ class AncillaService:
         result["steered"] = steered
         return result
 
+    @staticmethod
+    def _controller_state(snapshot: dict[str, Any]) -> str:
+        state = (snapshot.get("controller") or {}).get("state")
+        return state if isinstance(state, str) and state else "UNKNOWN"
+
+    def _gpu_policy(self, locked: bool | None = None) -> int:
+        """Capture the policy for a stance, optionally applying an explicit user choice."""
+        with self._gpu_policy_lock:
+            if locked is not None:
+                if not isinstance(locked, bool):
+                    raise ValueError("respect_manual_gpu must be a boolean")
+                if locked != self._respect_manual_gpu:
+                    self._respect_manual_gpu = locked
+                    self._gpu_policy_revision += 1
+            return self._gpu_policy_revision
+
+    def request_gpu_control(self, value: dict[str, Any]) -> dict[str, Any]:
+        """Forward the authenticated dashboard command unchanged to its existing broker."""
+        if self.gpu is None:
+            raise RuntimeError("No GPU controller configured")
+        if not isinstance(value, dict) or value.get("action") not in ("apply", "preset", "tune", "reset"):
+            return self.gpu.request(value)
+        with self._gpu_policy_lock:
+            return self._submit_gpu_job(value, manual=True)
+
+    def _submit_gpu_job(self, value: dict[str, Any], *, manual: bool) -> dict[str, Any]:
+        """Caller holds the policy lock. The broker retains all admission checks."""
+        reply = self.gpu.request(value)
+        if isinstance(reply, dict) and reply.get("state") == "QUEUED":
+            if manual and not self._respect_manual_gpu:
+                self._respect_manual_gpu = True
+                self._gpu_policy_revision += 1
+            action = value["action"]
+            profile = value.get("profile") if action in ("preset", "tune") else None
+            job_id = reply.get("id")
+            self._gpu_job = None
+            if isinstance(job_id, str) and job_id:
+                self._gpu_job = {"id": job_id, "state": "QUEUED", "action": action,
+                                 "profile": "Stock" if action == "reset" else profile}
+            self._readback_cache = None
+        return reply
+
     def _base_gpu_step(self, stance: str) -> str:
         if self._respect_manual_gpu:
             return ("Manual GPU settings LOCKED — GPU base state untouched. Uncheck 'Lock Manual GPU Settings' "
@@ -1999,24 +2061,25 @@ class AncillaService:
         if self.gpu is None:
             return "No GPU controller wired into this service process — GPU untouched."
         try:
-            controller = (self.gpu.snapshot() or {}).get("controller") or {}
+            state = self._controller_state(self.gpu.snapshot() or {})
         except Exception:
-            controller = {}
-        state = controller.get("state")
-        not_ready = {"NOT_ENABLED", "WAITING_FOR_WINDOWS", "UNAVAILABLE", "STOPPED", "CONTROLLER_FAILED",
-                     "ENABLE_CANCELLED_OR_FAILED", "RECOVERY_REQUIRED", "PREPARED", "TUNING", None}
-        if state in not_ready:
-            return (f"GPU controller state '{state or 'unknown'}' is not active/ready — GPU base state untouched. "
-                    "Enable the controller on Tuner & Fans (with Windows approval) to link GPU stances.")
+            state = "UNKNOWN"
+        if state not in GPU_PRESET_READY:
+            note = f"GPU unlocked. Controller state '{state}'. No GPU preset requested."
+            if state in {"NOT_ENABLED", "STOPPED", "UNAVAILABLE", "CONTROLLER_FAILED", "ENABLE_CANCELLED_OR_FAILED"}:
+                note += " Enable the controller on Tuner & Fans, approve Windows, then select the stance again."
+            return note
         preset = STANCE_GPU_PRESET[stance]
         try:
-            job = self.gpu.request({"action": "preset", "profile": preset, "acknowledge_risk": True})
+            job = self._submit_gpu_job({"action": "preset", "profile": preset, "acknowledge_risk": True},
+                                       manual=False)
         except Exception as exc:
             return f"GPU preset '{preset}' was rejected: {exc}"
         fraction = {"Stock": 100, "Developing": 80, "Quiet": 70}[preset]
-        return (f"GPU preset '{preset}' queued to the elevated broker ({job.get('state', 'QUEUED')}) — "
-                f"{fraction}% factory power ceiling, stock clocks, firmware auto fans, readback-verified. "
-                "Stances never trigger the 12-trial 450W synthetic sweep.")
+        if not isinstance(job, dict) or job.get("state") != "QUEUED":
+            return f"GPU preset '{preset}' queue acknowledgement unavailable. Check controller status."
+        return (f"GPU preset '{preset}' queued. Requested {fraction}% factory power ceiling, "
+                "stock clocks and firmware auto fans. Await controller readback.")
 
     def _run_hygiene_pass(self) -> dict[str, Any]:
         """Workload hygiene — explicitly SEPARATE from base-state tuning (own receipt)."""
@@ -2070,8 +2133,7 @@ class AncillaService:
         stance = str(stance or "").strip().lower()
         if stance not in {"apex", "balanced", "cryo"}:
             return {"ok": False, "summary": f"Unknown stance '{stance}' — choose apex, balanced or cryo."}
-        if respect_manual_gpu is not None:
-            self._respect_manual_gpu = bool(respect_manual_gpu)
+        gpu_revision = self._gpu_policy(respect_manual_gpu)
         if include_hygiene is not None:
             self._include_hygiene = bool(include_hygiene)
         before = self._read_base_state()
@@ -2081,12 +2143,17 @@ class AncillaService:
                               "timer_ms": before.get("timer_ms"),
                               "captured_at": _utc_iso()}
         steps = [self._base_power_step(stance), self._base_timer_step(stance), self._base_topology_step(stance)]
-        gpu_note = self._base_gpu_step(stance)
+        # A lock change must not authorize a stance that was already in flight.
+        # Serialize the final check and enqueue against a concurrent manual re-lock.
+        with self._gpu_policy_lock:
+            gpu_locked = self._respect_manual_gpu
+            gpu_note = (self._base_gpu_step(stance) if gpu_revision == self._gpu_policy_revision
+                        else "GPU lock changed during this stance. No GPU preset requested.")
         hygiene_receipt = self._run_hygiene_pass() if self._include_hygiene else None
         after = self._read_base_state()
         receipt = {"stance": stance, "source": source, "before": before, "after": after,
                    "gpu_note": gpu_note, "non_tuned_boundaries": list(NON_TUNED_BOUNDARIES),
-                   "steps": steps, "respect_manual_gpu": self._respect_manual_gpu,
+                   "steps": steps, "respect_manual_gpu": gpu_locked,
                    "include_hygiene": self._include_hygiene,
                    "latency_us": int((time.perf_counter() - t0) * 1_000_000)}
         if hygiene_receipt:
@@ -2592,9 +2659,15 @@ class AncillaService:
     def execute_direct_action(self, action: str, pid: int | None = None,
                               options: dict[str, Any] | None = None) -> dict[str, Any]:
         """Direct 1-click UI actions (kill_frozen, trim_memory, kill_pid, trim_pid, unload,
-        set_stance, restore_baseline, toggle_autopilot, bench_mode, why_stutter,
+        set_stance, set_gpu_lock, restore_baseline, toggle_autopilot, bench_mode, why_stutter,
         scan_anomalies, xray_process, get_base_state)."""
         options = options if isinstance(options, dict) else {}
+        if action == "set_gpu_lock":
+            locked = options.get("respect_manual_gpu")
+            if not isinstance(locked, bool):
+                raise ValueError("set_gpu_lock requires a boolean respect_manual_gpu")
+            self._gpu_policy(locked)
+            return {"ok": True, "respect_manual_gpu": locked}
         t0 = time.perf_counter()
         if action == "unload":
             self.stop_voice()
@@ -2979,6 +3052,11 @@ class AncillaService:
             seq = self._seq
         model_bytes = self.engine.model_path.stat().st_size if self.engine.model_path.is_file() else 0
         exe_bytes = self.engine.exe_path.stat().st_size if self.engine.exe_path.is_file() else 0
+        readback = self._read_base_state_cached()
+        with self._gpu_policy_lock:
+            gpu_locked = self._respect_manual_gpu
+            gpu_job = ({k: self._gpu_job[k] for k in ("action", "profile", "state")}
+                       if self._gpu_job else None)
         data: dict[str, Any] = {
             "available": self.engine.available,
             "engine_name": "Deus Ancilla WH4+Engram Neural Router v1.0",
@@ -2995,12 +3073,14 @@ class AncillaService:
             "recent_events": events[-15:],
             "base_state": {
                 "stance": self._stance,
-                "respect_manual_gpu": self._respect_manual_gpu,
+                "respect_manual_gpu": gpu_locked,
+                "gpu_job": gpu_job,
                 "include_hygiene": self._include_hygiene,
                 "baseline_captured": self._baseline is not None,
                 "last_stance_at": self._last_stance_at,
                 "bench_paused": self._bench_paused,
-                "readback": self._read_base_state_cached(),
+                "gpu_controller_state": readback["gpu_controller_state"],
+                "readback": readback,
                 "autopilot": self.autopilot.state(),
             },
             "anomalies": self.flight.anomalies(),

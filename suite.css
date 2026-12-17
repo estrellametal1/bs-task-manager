@@ -141,7 +141,7 @@ html[data-theme="brainslayer"] .os-pill{
 }
 .icon-btn:hover{border-color:var(--accent);color:#fff}
 .brand-emblem{
- width:36px;height:36px;padding:1px;border-radius:6px;
+ width:36px;height:36px;padding:2px;border-radius:6px;
  flex:none;display:flex;align-items:center;justify-content:center;
  cursor:pointer;
  background:radial-gradient(circle at 50% 48%, rgba(255,72,36,0.20) 0%, rgba(8,12,19,0.92) 78%);
@@ -156,6 +156,8 @@ html[data-theme="brainslayer"] .os-pill{
  box-shadow:0 0 12px rgba(255,85,51,0.38), 0 0 9px rgba(88,213,255,0.34);
  outline:none;
 }
+.brand-emblem > :is(svg,.bs-emblem-canvas){display:block;flex:none;width:100%;height:100%;min-width:0}
+.brand-emblem.bs-emblem-raster > svg{display:none}
 .brand-copy{min-width:0}
 .brand-title-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .brand-title-row h1{
@@ -192,7 +194,11 @@ html[data-theme="brainslayer"] .os-pill{
 .vital-chip[data-jump="memory"] strong{color:var(--violet)}
 .vital-chip.vital-therm strong{color:var(--orange)}
 
-.topbar-controls{display:flex;align-items:center;gap:8px;flex:none}
+.topbar-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;max-width:100%;min-width:0}
+.deus-topbar{flex-wrap:wrap}
+.page-heading{flex-wrap:wrap}
+.page-heading>*{min-width:0;max-width:100%}
+.ancilla-deck.open{max-height:calc(100dvh - 88px);overflow:auto}
 .theme-picker select{
  font-family:'Bahnschrift','Segoe UI',sans-serif;font-size:11.5px;font-weight:600;
  padding:5px 8px;border-radius:4px;
@@ -605,8 +611,51 @@ td{overflow-wrap:anywhere}
 .suite-summary b{font-size:17px;color:var(--accent);font-weight:700}
 
 /* --- Tuner & Fan Hardware Console --- */
-.tuner-grid{display:grid;grid-template-columns:minmax(260px,1fr) minmax(260px,1.1fr);gap:12px;min-height:0;flex:1;overflow:auto;align-content:start}
-.tuner-grid .panel{overflow:auto}
+/* One scroll owner. Receipts and fan curves grow the page, never shrink the cards. */
+#tuning-page{overflow:auto;scroll-padding-block:10px;padding-right:5px;container-type:inline-size}
+#tuning-page>*{flex:none;min-width:0}
+.tuner-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+#tuning-page .panel{min-width:0;overflow-wrap:anywhere}
+#tuning-page .fields{grid-template-columns:minmax(0,1fr) minmax(142px,44%)}
+#tuning-page :is(input,select,button,progress){min-width:0;max-width:100%}
+#tuning-page :is(button,label){white-space:normal}
+#tuning-page .profile-list{grid-template-columns:repeat(auto-fit,minmax(min(100%,100px),1fr))}
+#tuning-page .fan-guide button{flex:1 1 126px}
+#tuning-page .ancilla-receipt table{table-layout:fixed}
+#tuning-page .ancilla-receipt :is(td,th){white-space:normal;overflow-wrap:anywhere}
+#tuning-page .ancilla-stance-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+#tuning-page .ancilla-stance-btn{min-width:0}
+#tuning-page .ancilla-opt-row{gap:10px 18px}
+#tuning-page .ancilla-opt-row label{font:600 12px/1.4 'Segoe UI',sans-serif;color:var(--text)}
+#tuning-page .ancilla-opt-row input{width:16px;height:16px;flex:none}
+#tuning-page .ancilla-tuner-panel h3{color:var(--accent)}
+#tuning-page h3{font-size:15px}
+#tuning-page .note,#tuning-page .tune-note{font-size:12px;line-height:1.5}
+.tuner-links{display:flex;gap:6px;flex-wrap:wrap}
+.tuner-links button{font-size:12px;padding:6px 10px}
+.tuner-status{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:9px 11px;border-radius:5px;background:var(--panel-well);border-left:3px solid var(--accent);font-size:12px;line-height:1.5}
+.tuner-status[data-warn="true"]{border-color:var(--orange)}
+.tuner-status span{flex:1 1 220px}
+#tuning-page .ancilla-profile-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:10px 0}
+.ancilla-profile-row button{display:grid;gap:4px;padding:9px 4px}
+.ancilla-profile-row small{font-size:11px;color:var(--muted)}
+#tuning-page [data-stance-active="true"]{border-color:var(--accent);color:var(--accent);background:var(--panel-well)}
+#tuning-page .profile-section{margin-top:15px;padding-top:12px;border-top:1px solid var(--line)}
+#tuning-page .profile-section h4{font-size:13px;margin:0 0 6px}
+#tuning-page progress{width:100%;accent-color:var(--accent)}
+#tuning-page .control-state:empty{display:none}
+#tuning-page :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@container (max-width:790px){
+ .tuner-grid{grid-template-columns:minmax(0,1fr)}
+ #tuning-page .ancilla-stance-row,.ancilla-readout-strip{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container (max-width:430px){
+ #tuning-page .fields{grid-template-columns:minmax(0,1fr);gap:6px}
+ #tuning-page .fields label{margin-top:6px}
+ #tuning-page .ancilla-stance-btn{padding:9px 5px}
+ #tuning-page .button-row button{flex:1 1 150px}
+ .ancilla-readout{padding:7px}
+}
 #tuning-page .tuner-grid>.fan-control-panel{grid-column:1/-1}
 .fields{display:grid;grid-template-columns:1fr 130px;gap:11px;align-items:center;margin:14px 0}
 .fields label{font-size:12px;font-weight:600;color:#c9daf0}
@@ -936,8 +985,22 @@ body.bench-mode .arc-fill,
 body.bench-mode .tabs button .nav-ico{filter:none!important}
 
 /* --- Responsive Breakpoints (1180px / 960px / 740px Phone) --- */
-@media(max-width:1180px){
+@media(max-width:1360px){
  .topbar-vitals{display:none}
+}
+@media(max-width:950px){
+ .deus-topbar{padding:6px 10px;gap:6px}
+ .topbar-controls{gap:5px}
+ .deus-topbar .ancilla-btn,.deus-topbar .cmd-btn{padding:7px 8px}
+ .brand-title-row h1{font-size:16px}
+ .brand-sub,.os-pill{display:none}
+}
+@media(max-width:700px){
+ .topbar-controls{width:100%;justify-content:space-between}
+ .topbar-controls .conn-pill{padding:5px}
+ .topbar-controls .ancilla-btn{font-size:11px;letter-spacing:0}
+}
+@media(max-width:1180px){
  .perf-lower-deck{grid-template-columns:1fr}
  .fabric-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}
  .r5-peer-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -949,7 +1012,7 @@ body.bench-mode .tabs button .nav-ico{filter:none!important}
  .lighting-grid{grid-template-columns:1fr}
 }
 @media(max-width:800px){
- .inv-grid,.tuner-grid{grid-template-columns:minmax(0,1fr)}
+ .inv-grid{grid-template-columns:minmax(0,1fr)}
  .inv-live{grid-template-columns:repeat(2,minmax(0,1fr))}
  .perf-charts.r10-cpu-charts:not(.r10-logical-view){grid-template-columns:minmax(0,1fr);height:auto;min-height:0;max-height:none}
  .perf-charts.r10-cpu-charts:not(.r10-logical-view)>#perf-cpu-pane{height:224px;min-height:224px}
@@ -1143,3 +1206,175 @@ body.bench-mode .ancilla-voice.listening{animation:none}
 .bs-tuning-bench-wrap{
  display:inline-flex;align-items:center;gap:8px;flex:none;
 }
+/* Reserve room for graph controls and legends before the lower deck.
+   Canvas bitmap dimensions must not set the grid's intrinsic row height. */
+.perf-charts.r10-cpu-charts:not(.r10-logical-view){
+ flex:none;
+ max-height:none;
+ grid-auto-rows:minmax(212px,auto);
+}
+.perf-charts.r10-cpu-charts:not(.r10-logical-view)>#perf-cpu-pane{height:auto}
+#perf-cpu-chart,#perf-gpu-chart{contain:size;min-height:100px}
+@media(max-width:1080px){
+ .perf-charts.r10-cpu-charts:not(.r10-logical-view){grid-template-columns:minmax(0,1fr)}
+}
+
+/* Keep the sensor plot and its notes reachable when the toolbar wraps. */
+.sensor-layout{overflow:auto}
+.sensor-plot{min-height:min-content}
+.sensor-plot canvas{contain:size}
+@media(max-width:800px){
+ #sensors-page{overflow:auto}
+ .sensor-layout{flex:none;overflow:visible}
+ .sensor-plot{height:auto;min-height:276px}
+}
+@media(max-width:700px){
+ #storage-page{overflow:auto}
+ .storage-grid{grid-template-rows:minmax(250px,1fr) 190px;min-height:452px}
+ .r7-alert-form{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+#tuning-page [hidden]{display:none!important}
+#tuning-page.monitor-only .tuner-grid{grid-template-columns:minmax(0,1fr)}
+#tuning-page.monitor-only .ancilla-profile-row button{padding:14px}
+#tuning-page .ancilla-switch{min-height:30px}
+#tuning-page .ancilla-stance-row button{text-transform:none;font-size:12px}
+#tuning-page .ancilla-opt-row .ancilla-switch{font-size:12px}
+#tuning-page .ancilla-readout-strip{grid-template-columns:repeat(4,minmax(0,1fr))}
+@container (max-width:790px){
+ #tuning-page .ancilla-readout-strip{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
+/* Memory and throughput share the CPU/GPU time window and grid. */
+.perf-history{min-width:0}
+.perf-history canvas{contain:size;min-height:100px}
+.perf-charts.r10-cpu-charts>.chart.perf-history:not(#perf-cpu-pane){height:auto;min-height:180px}
+.perf-history .legend{display:flex;gap:3px 10px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+.perf-rx{color:var(--c-cpu)}
+.perf-tx{color:var(--c-gpu)}
+
+/* Disk histories use the same chart geometry as memory and network. */
+.perf-disk-history h3{overflow-wrap:anywhere}
+.perf-read{color:var(--c-cpu)}
+.perf-write{color:var(--c-ram)}
+/* Layout controls stay available even when every chart is hidden. */
+.perf-charts[hidden],.perf-charts>.chart[hidden]{display:none!important}
+#chart-layout{
+ background:var(--panel);color:var(--text);border:1px solid var(--line-bright);
+ border-radius:10px;padding:18px;width:min(440px,94vw);max-height:92dvh;
+ box-shadow:0 18px 60px #0009;
+}
+#chart-layout[open]{display:flex;flex-direction:column}
+#chart-layout::backdrop{background:rgba(3,8,16,.76)}
+#chart-layout p{margin:6px 0 14px;font-size:13px}
+.chart-options{min-height:60px;overflow:auto;padding-right:4px}
+.chart-option,.chart-actions{display:flex;align-items:center;gap:6px}
+.chart-option{border-top:1px solid var(--line);padding:6px 0}
+.chart-option label{flex:1;display:flex;align-items:center;gap:9px;cursor:pointer;min-height:34px}
+.chart-option input{accent-color:var(--accent);width:17px;height:17px}
+.chart-option button{font-size:17px;min-width:35px;padding:4px}
+.chart-actions{padding-top:14px;flex-wrap:wrap;border-top:1px solid var(--line)}
+.chart-actions [data-op="reset"]{margin-right:auto}
+#performance-page .page-heading{gap:6px 10px}
+#performance-page .page-heading .heading-title-cluster{margin-right:auto}
+@media(max-width:1199px){
+ #performance-page .sub-tag{display:none}
+ #performance-page #perf-health{order:5;flex:1 1 200px}
+ #performance-page .r7-alert-chip{order:6}
+}
+/* Both AI views scroll as a page. Only wide data tables need a second axis. */
+.ai-page{overflow:auto;min-width:0;scroll-padding:10px;padding-right:4px}
+.ai-page>[hidden],.ai-content[hidden]{display:none!important}
+.ai-page>*{flex:none;min-width:0}
+.ai-page .page-heading h2{margin-right:auto}
+.ai-content{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.ai-content .panel,#evidence-page .ai-content .panel{overflow:visible;min-width:0;overflow-wrap:anywhere;padding:16px}
+.ai-content .note{font-size:12px;line-height:1.55}
+.ai-content h3{font-size:16px;color:var(--accent)}
+.ai-stats,.ai-lanes{display:grid;gap:9px;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))}
+.ai-stats>div,.ai-lane{background:var(--panel-well);border:1px solid var(--line);padding:12px;border-radius:5px;min-width:0}
+.ai-stats strong{display:block;font-size:20px;font-variant-numeric:tabular-nums}
+.ai-lane{border-left:3px solid var(--accent);margin-top:10px}
+.ai-scroll{overflow-x:auto;max-width:100%}
+.ai-table{min-width:375px;width:100%;border-collapse:collapse;font-size:13px}
+.ai-table :is(td,th){position:static;text-align:left;white-space:normal;overflow-wrap:anywhere;padding:10px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+.ai-table :is(td,th):first-child{white-space:nowrap}
+.ai-table th{color:var(--accent)}
+.ai-table tr:hover{background:var(--panel-well)}
+/* A page must own its vertical overflow even with a short or zoomed window.
+   Keep the dense process and service tables independently scrollable. */
+#pages>.page{min-width:0;overflow:auto;scroll-padding-block:10px}
+#pages>.page>:is(.page-heading,.toolbar,.suite-summary){flex:none}
+#pages>.page :is(.legend,.note,.badge,.page-heading,.resource,.panel){overflow-wrap:anywhere}
+#pages>.page :is(.toolbar,.row)>*{max-width:100%}
+#pages .table-wrap{min-height:clamp(190px,40dvh,320px)}
+#processes-page .table-wrap table{min-width:900px}
+#services-page .table-wrap table{min-width:620px}
+#pages .inv-scroll,#pages .fabric-scroll{flex:none;overflow:visible}
+#pages .inv-scroll>*,#pages .fabric-scroll>*{flex:none}
+.tabs button .nav-txt,.resource strong,.drive-heading .note{
+ white-space:normal;overflow:visible;overflow-wrap:anywhere
+}
+
+/* Do not cut off device names or squeeze performance values into the gauges. */
+.performance-grid{flex:none;overflow:visible;align-items:start}
+.perf-main{overflow:visible;container-type:inline-size}
+.perf-resources{max-height:none;overflow:visible}
+.resource{flex:none;overflow:visible}
+@container (max-width:760px){
+ .perf-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .perf-tile .perf-value{font-size:21px}
+}
+.tile-body{flex-wrap:wrap}
+.tile-copy{flex:1 0 84px}
+.perf-tile .note{overflow-wrap:anywhere}
+@media(max-width:700px){
+ .performance-grid{align-items:stretch}
+ .perf-charts,.perf-lower-deck{flex:none}
+}
+
+/* Preserve chart height as captions wrap. */
+#cpu-page .logical{flex:1 0 auto}
+#cpu-page .cores{grid-template-rows:none;grid-auto-rows:minmax(70px,1fr);height:auto;flex:1 0 auto}
+#cpu-page .cpu-caption{flex-wrap:wrap;gap:8px}
+#gpu-page .charts{min-height:460px}
+#memory-page .charts,.cooling-grid{min-height:300px}
+#network-page .charts{grid-template-rows:auto;flex:1 0 auto;align-items:start}
+#network-page .chart{min-height:260px}
+#network-page .chart canvas{contain:size}
+#network-interfaces{overflow-wrap:anywhere}
+@media(max-width:960px){
+ #network-page .charts{grid-template-columns:minmax(0,1fr)}
+}
+
+/* Use each drive's actual content height, including additional volumes. */
+.storage-grid{flex:1 0 auto;grid-template-rows:auto;overflow:visible;align-items:start}
+.drive-panel,.overall-io{overflow:visible}
+#drive-cards{flex:none;grid-template-rows:none;grid-auto-rows:minmax(152px,auto);overflow:visible}
+.drive-heading,.drive-throughput{flex-wrap:wrap;gap:4px 10px}
+.drive-card canvas{contain:size;min-height:54px}
+.overall-io{min-height:280px}
+.overall-io canvas{contain:size;min-height:120px}
+@media(max-width:960px){.storage-grid{grid-template-columns:minmax(0,1fr)}}
+
+/* The sensor controls can occupy almost all of a split-height window. */
+@media(min-width:801px){.sensor-layout{min-height:320px}}
+
+.fader-row{grid-template-columns:minmax(80px,120px) minmax(0,1fr) 48px}
+.fader-row input[type="range"]{min-width:0;width:100%;height:16px}
+#pages .ai-page .science-grid{display:flex;flex-direction:column;overflow:visible}
+#pages .ai-page :is(.science-list,.science-detail){overflow:visible}
+#pages #science-jobs{flex-wrap:wrap}
+#pages .ai-page .science-progress{grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
+#pages .ai-page .science-job{min-width:0;white-space:normal}
+#pages .ai-page [hidden]{display:none!important}
+#pages>.page:focus-visible{outline:1px solid var(--accent);outline-offset:-1px}
+@media(max-width:700px){
+ .tabs .nav-group-label{display:none}
+ .tabs button .nav-txt{white-space:nowrap}
+ .perf-charts{order:1}
+ .perf-resources{order:2}
+ .perf-lower-deck{order:3}
+}
+/* Keep the status line readable without consuming the workspace on short screens. */
+footer{white-space:normal;max-height:3.9em;overflow:auto;text-overflow:clip;overflow-wrap:anywhere}
+.brand-sub{white-space:normal;overflow:visible}

@@ -22,11 +22,11 @@ import threading
 import time
 
 from portable_gpu import PortableTelemetry
-from system_metrics import SystemMetrics
+from system_metrics import SystemMetrics, read_ai_activity
 
 APPLICATION_ID = "DEUS_TASK_MANAGER_PORTABLE"
-BUILD_ID = "DEUS_TM_012_20261217"
-VERSION = "0.12.0"
+BUILD_ID = "DEUS_TM_0121_20261217"
+VERSION = "0.12.1"
 HERE = Path(__file__).resolve().parent
 ASSETS = {"index.html": "text/html; charset=utf-8",
           "suite.js": "text/javascript; charset=utf-8",
@@ -244,6 +244,9 @@ def handler_for(runtime, port):
                 self._reply(200, runtime.health())
             elif route == "/api/status":
                 self._reply(200, runtime.snapshot())
+            elif route == "/api/ai/activity":
+                self._reply(200, read_ai_activity())
+                return
             elif route == "/api/gpu":
                 self._reply(200, runtime.telemetry.graphics_snapshot())
             elif route == "/api/fans":

@@ -3,7 +3,7 @@
 **A zero-install, zero-cloud Windows hardware dashboard with a soul.**
 BrainSlayer OS · DNAi Task Manager Suite · EMP Software (Estrella Metal Productions)
 
-[![Portable](https://img.shields.io/badge/release-0.12.0%20portable-58d5ff)]()
+[![Portable](https://img.shields.io/badge/release-0.12.1%20portable-58d5ff)]()
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-ff5533)]()
 [![GPU VRAM](https://img.shields.io/badge/GPU%20VRAM-0%20MiB%20policy-ffd479)]()
 [![License](https://img.shields.io/badge/license-MIT-a9b5c5)](LICENSE)
@@ -25,6 +25,8 @@ on your CPU.
 - **Live hardware telemetry** — CPU (per-core + active), RAM, processes,
   disks, network, and GPU identity via NVIDIA NVML when present. Zero driver
   installs and zero scheduled helpers.
+- **Performance → Customize.** Show or hide charts, move them with **↑** and **↓**, then select **Save layout**. To restore defaults, select **Reset layout** and save. Track RAM usage, Wi-Fi traffic (or **Network · all adapters** when wireless counters are unavailable), and read/write rates for each physical drive.
+- **Work & Agents** groups local AI processes and shows live inference lanes when a local Hermes sampler supplies them. **AI Evidence** keeps up to 120 activity samples in this browser. It excludes prompts and replies and cannot verify that an agent completed a task.
 - **Ancilla v2 — local PC AI & hands-free voice.** Press `Ctrl+K` or the
   🎙️ VOICE button. A bundled Rust engine (`ancilla_engine/`) routes utterances
   on-CPU with a hard safety floor: negation-aware blocking
@@ -54,7 +56,7 @@ on your CPU.
 For complete commands, voice modes, Process X-Ray details, and Tuner stances, see **[ANCILLA_AND_TUNER_GUIDE.md](ANCILLA_AND_TUNER_GUIDE.md)**.
 
 - **Ancilla Command Deck (`Ctrl+K` / `⚡ ANCILLA`) & Voice (`🎙️ VOICE`):** Runs 100% on-CPU (`0 MiB VRAM`) in **Direct** (no wake word) or **Wake word (`"Ancilla"`)** mode. Supports tactical one-click chips (*Kill Frozen Apps*, *Trim Background RAM*, *PC Sitrep*, *Restart Explorer*, *Why Did It Stutter?*, *Leak & Livelock Scan*), **Process X-Ray**, theme/lighting commands, thermal alerts, and safety guards (`BLOCKED_NEGATION`, `BLOCKED_PROTECTED_PROCESS`).
-- **Tuner (`Tuner & Fans` tab):** Apply **Apex · Low-Latency**, **Balanced · Speed Shift**, or **Cryo · Efficiency** stances with live **Before → After** receipts and 1-click **Restore Baseline**. Keep **Lock Manual GPU Settings** checked to protect manual GPU clocks, optionally pair with **Workload Hygiene**, toggle opt-in **AI Autopilot** (4 s cadence, 20 s cooldown), or click **`0-FX BENCH`** to pause effects, voice, and Autopilot for minimal overhead.
+- **Tuner & Fans** lets you choose **Apex**, **Balanced** or **Cryo** and review the **Before → After** receipt. Use **Restore Baseline** to revert the Windows tuning. **Workload Hygiene** and **AI Autopilot** are optional. Both the ZIP and installer show **Monitor only** for GPU control and leave GPU clocks, power limits and fan curves unchanged.
 
 ## Repository layout
 
@@ -105,3 +107,19 @@ the SHA-256 in `RELEASE_MANIFEST.json` if you want extra assurance.
 
 MIT — Copyright (c) 2024–2026 Estrella Metal Productions Software (EMP Software).
 See [LICENSE](LICENSE).
+
+## Optional Hermes activity feed
+
+Work & Agents groups recognized local applications using Windows process counters.
+Per-lane rates need a local Hermes installation that provides
+`hermes_cli.web_routers.local_models.local_models_telemetry`. The portable
+app never starts a model or this optional adapter. Run
+`python tools/sample_hermes.py --parent <monitor-pid>` from the source
+checkout with that Hermes environment active and its usual home configured.
+Use the Task Manager monitor PID. The adapter exits when that process exits.
+
+The adapter samples about every two seconds and replaces
+`%LOCALAPPDATA%\DeusTaskManager\ai-telemetry.json` with a bounded set of
+model, queue and lane counters. It excludes prompts, outputs and credentials.
+Readings expire after eight seconds. AI Evidence keeps the last 120 observations
+in the current browser window. Reloading clears that history.

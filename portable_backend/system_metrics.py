@@ -12,6 +12,42 @@ from hardware_inventory import InventoryCache, collect
 from portable_hardware import ExtendedCache
 
 
+def _wifi_counters():
+    # NET_LUID.Value stores IfType in the high 16 bits. Use the Windows
+    # adapter type, even when the user has renamed the wireless interface.
+    if os.name != "nt":
+        return {}
+    import ctypes
+    convert = ctypes.windll.iphlpapi.ConvertInterfaceAliasToLuid
+    counters = psutil.net_io_counters(pernic=True, nowrap=False)
+    active = {}
+    for name, status in psutil.net_if_stats().items():
+        if not status.isup or name not in counters:
+            continue
+        luid = ctypes.c_uint64()
+        if convert(name, ctypes.byref(luid)) == 0 and luid.value >> 48 == 71:  # IF_TYPE_IEEE80211
+            row = counters[name]
+            active[luid.value] = (row.bytes_recv, row.bytes_sent)
+    return active
+
+
+def _wifi_rates(now, previous):
+    try:
+        active = _wifi_counters()
+    except (AttributeError, OSError, ValueError, RuntimeError, psutil.Error):
+        active = {}
+    rates = {"wifi_count": len(active), "wifi_recv_bps": None, "wifi_sent_bps": None}
+    if active and previous and active.keys() == previous[1].keys():
+        elapsed = now - previous[0]
+        # A changed adapter set or a reset counter needs a new baseline.
+        if elapsed > 0:
+            for i, key in enumerate(("wifi_recv_bps", "wifi_sent_bps")):
+                deltas = [pair[i] - previous[1][adapter][i] for adapter, pair in active.items()]
+                if min(deltas) >= 0:
+                    rates[key] = sum(deltas) / elapsed
+    return rates, (now, active)
+
+
 class SystemMetrics:
     def __init__(self):
         self.stop = threading.Event()
@@ -19,6 +55,7 @@ class SystemMetrics:
         self.current = {"processes": [], "services": [], "history": [], "status": "COLLECTING"}
         self.previous_processes = {}
         self.previous_io = None
+        self.previous_wifi = None
         self.disk_rates = DiskRates()
         self.hardware_inventory_cache = InventoryCache(collector=lambda: collect(stop=self.stop))
         self.extended_cache = ExtendedCache(stop=self.stop)
@@ -125,6 +162,8 @@ class SystemMetrics:
         disks, disk_totals = self.disk_rates.sample(now, psutil.disk_io_counters(perdisk=True, nowrap=False))
         net = psutil.net_io_counters()
         rates = {**disk_totals, "net_recv_bps": None, "net_sent_bps": None}
+        wifi, self.previous_wifi = _wifi_rates(now, self.previous_wifi)
+        rates.update(wifi)
         if self.previous_io and net:
             elapsed = now-self.previous_io[0]
             if elapsed > 0:
@@ -150,3 +189,48 @@ class SystemMetrics:
     def snapshot(self):
         with self.lock:
             return dict(self.current)
+
+
+def read_ai_activity():
+    """Optional local producer. Return only bounded, aggregate and lane counters."""
+    import json
+    import math
+    from pathlib import Path
+
+    home = os.environ.get("LOCALAPPDATA")
+    if not home:
+        return {"available": False}
+    try:
+        path = Path(home) / "DeusTaskManager" / "ai-telemetry.json"
+        with path.open("rb") as handle:
+            raw = handle.read(65537)
+        if len(raw) > 65536:
+            return {"available": False}
+        data = json.loads(raw)
+    except (OSError, ValueError, RecursionError):
+        return {"available": False}
+    if not isinstance(data, dict) or data.get("available") is not True:
+        return {"available": False}
+
+    def number(v):
+        return v if type(v) in (int, float) and 0 <= v <= 1e16 and math.isfinite(v) else None
+
+    def text(v):
+        return v[:96] if isinstance(v, str) else ""
+
+    stamp = number(data.get("sampled_at_ms"))
+    if not stamp or not -1000 <= time.time()*1000 - stamp <= 8000:
+        return {"available": False, "stale": True}
+    info = {k: number(data.get(k)) for k in (
+        "slots_total", "active_slots", "slots_queued", "aggregate_decode_tok_s",
+        "requests_total", "context_native", "total_ctx_used", "prefilling_slots", "decoding_slots")}
+    info.update(available=True, sampled_at_ms=stamp, loading=data.get("loading") is True,
+                loaded=data.get("loaded") is not False, model=text(data.get("model")),
+                service=text(data.get("service")), slots=[])
+    slots = data.get("slots")
+    for lane in (slots[:64] if isinstance(slots, list) else []):
+        if isinstance(lane, dict):
+            row = {k: number(lane.get(k)) for k in ("id", "tok_s", "generated", "ctx_used", "n_ctx", "ttft_s")}
+            row.update(state=text(lane.get("state")), is_processing=lane.get("is_processing") is True)
+            info["slots"].append(row)
+    return info
