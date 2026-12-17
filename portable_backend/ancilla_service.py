@@ -597,8 +597,7 @@ if os.name == "nt":
     kernel32.GetProcessAffinityMask.restype = wintypes.BOOL
     kernel32.SetProcessInformation.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
     kernel32.SetProcessInformation.restype = wintypes.BOOL
-    kernel32.GetProcessInformation.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p,
-                                               ctypes.POINTER(wintypes.DWORD)]
+    kernel32.GetProcessInformation.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
     kernel32.GetProcessInformation.restype = wintypes.BOOL
     _get_cpu_sets = getattr(kernel32, "GetSystemCpuSetInformation", None)
     if _get_cpu_sets is not None:
@@ -872,20 +871,27 @@ def _set_affinity(handle, mask: int) -> bool:
     return bool(kernel32.SetProcessAffinityMask(handle, ctypes.c_ulonglong(int(mask))))
 
 
-def _get_ecoqos(handle) -> bool | None:
+def _throttling_state(handle):
     st = _POWER_THROTTLING_STATE()
     st.Version = 1
-    ret = wintypes.DWORD()
-    if kernel32.GetProcessInformation(handle, PROCESS_POWER_THROTTLING, ctypes.byref(st), ctypes.byref(ret)):
-        return bool(st.StateMask & PROCESS_POWER_THROTTLING_EXECUTION_SPEED)
+    if kernel32.GetProcessInformation(handle, PROCESS_POWER_THROTTLING, ctypes.byref(st), ctypes.sizeof(st)):
+        return st
     return None
 
 
-def _set_ecoqos(handle, on: bool) -> bool:
-    st = _POWER_THROTTLING_STATE()
-    st.Version = 1
-    st.ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED
-    st.StateMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED if on else 0
+def _get_ecoqos(handle) -> bool | None:
+    st = _throttling_state(handle)
+    return bool(st.StateMask & PROCESS_POWER_THROTTLING_EXECUTION_SPEED) if st is not None else None
+
+
+def _set_ecoqos(handle, on: bool | None) -> bool:
+    # None gives execution-speed policy back to Windows. Preserve unrelated flags.
+    st = _throttling_state(handle)
+    if st is None:
+        return False
+    bit = PROCESS_POWER_THROTTLING_EXECUTION_SPEED
+    st.ControlMask = (st.ControlMask & ~bit) | (bit if on is not None else 0)
+    st.StateMask = (st.StateMask & ~bit) | (bit if on else 0)
     return bool(kernel32.SetProcessInformation(handle, PROCESS_POWER_THROTTLING, ctypes.byref(st),
                                                ctypes.sizeof(st)))
 
@@ -949,7 +955,7 @@ class TimerResolutionWorker:
     """
 
     def __init__(self):
-        self._q: "_queue.Queue[str]" = _queue.Queue()
+        self._q: "_queue.Queue[tuple[str, threading.Event | None]]" = _queue.Queue()
         self._active = False
         self._lock = threading.Lock()
         self._thread = threading.Thread(target=self._run, name="Ancilla-Timer-Resolution", daemon=True)
@@ -960,11 +966,13 @@ class TimerResolutionWorker:
         with self._lock:
             return self._active
 
-    def set_period(self, on: bool) -> None:
-        self._q.put("begin" if on else "end")
+    def set_period(self, on: bool) -> bool:
+        done = threading.Event()
+        self._q.put(("begin" if on else "end", done))
+        return done.wait(timeout=1.0) and self.active == on
 
     def teardown(self) -> None:
-        self._q.put("stop")
+        self._q.put(("stop", None))
         try:
             self._thread.join(timeout=2.0)
         except Exception:
@@ -973,7 +981,7 @@ class TimerResolutionWorker:
     def _run(self) -> None:
         while True:
             try:
-                cmd = self._q.get(timeout=0.5)
+                cmd, done = self._q.get(timeout=0.5)
             except _queue.Empty:
                 continue
             if cmd == "stop":
@@ -985,21 +993,16 @@ class TimerResolutionWorker:
                             pass
                     self._active = False
                 break
-            if os.name != "nt":
-                continue
             try:
-                if cmd == "begin":
-                    with self._lock:
-                        if not self._active:
-                            winmm.timeBeginPeriod(1)
-                            self._active = True
-                elif cmd == "end":
-                    with self._lock:
-                        if self._active:
-                            winmm.timeEndPeriod(1)
-                            self._active = False
+                with self._lock:
+                    if os.name == "nt" and cmd == "begin" and not self._active:
+                        self._active = winmm.timeBeginPeriod(1) == 0
+                    elif os.name == "nt" and cmd == "end" and self._active:
+                        self._active = winmm.timeEndPeriod(1) != 0
             except Exception:
                 pass
+            finally:
+                done.set()
 
 
 class FlightRecorder:
@@ -1690,6 +1693,9 @@ class AncillaService:
 
         # ---- Ancilla v2: base-state stance engine / recorder / autopilot / X-Ray ----
         self._stance: str | None = None
+        self._mode_lock = threading.Lock()
+        self._normal_mode = False
+        self._restore_pending = False
         self._baseline: dict[str, Any] | None = None      # captured ONCE before first modification
         self._touched: dict[int, dict[str, Any]] = {}    # pid -> original affinity/ecoqos/priority
         self._respect_manual_gpu = True                  # manual GPU offsets/power are NEVER clobbered by default
@@ -1884,35 +1890,49 @@ class AncillaService:
 
     def _base_timer_step(self, stance: str) -> dict[str, Any]:
         if stance == "apex":
-            self._timer_worker.set_period(True)
+            ok = self._timer_worker.set_period(True)
             note = "Kernel timer -> 1.0 ms requested via timeBeginPeriod(1) on the dedicated timer thread."
         else:
-            self._timer_worker.set_period(False)
+            ok = self._timer_worker.set_period(False)
             note = "Kernel timer 1.0 ms lock released via timeEndPeriod(1) on the dedicated timer thread."
-        return {"part": "timer", "ok": True, "note": note,
+        return {"part": "timer", "ok": ok, "note": note if ok else "Timer change not confirmed.",
                 "target_ms": 1.0 if stance == "apex" else None}
 
-    def _record_original(self, pid: int) -> dict[str, Any] | None:
-        if pid <= 4:
-            return None
-        if pid in self._touched:
-            return self._touched[pid]
-        entry: dict[str, Any] = {"affinity": None, "ecoqos": None, "priority": None}
-        if os.name == "nt":
-            handle = _open_proc_steering(pid)
-            if handle:
-                try:
-                    cur, _allowed = _get_affinity(handle)
-                    entry["affinity"] = cur
-                    entry["ecoqos"] = _get_ecoqos(handle)
-                finally:
-                    kernel32.CloseHandle(handle)
-        try:
-            entry["priority"] = psutil.Process(pid).nice()
-        except Exception:
-            pass
-        self._touched[pid] = entry
+    def _process_originals(self, proc) -> dict[str, Any]:
+        created = proc.create_time()
+        entry = self._touched.get(proc.pid)
+        if entry is None or entry["created"] != created:
+            return {"created": created}
         return entry
+
+    def _steer_process(self, pid: int, eco: bool, mask: int | None = None) -> bool:
+        """Only change settings we can restore, and remember only successful writes."""
+        if pid <= 4:
+            return False
+        handle = _open_proc_steering(pid)
+        if not handle:
+            return False
+        try:
+            entry = self._process_originals(psutil.Process(pid))
+            changed = False
+            if mask is not None:
+                cur, _ = _get_affinity(handle)
+                if cur and _set_affinity(handle, mask):
+                    entry.setdefault("affinity", cur)
+                    self._touched[pid] = entry
+                    changed = True
+            state = _throttling_state(handle)
+            if state is not None and _set_ecoqos(handle, eco):
+                bit = PROCESS_POWER_THROTTLING_EXECUTION_SPEED
+                # False is explicitly disabled. None is Windows-managed.
+                entry.setdefault("ecoqos", bool(state.StateMask & bit) if state.ControlMask & bit else None)
+                self._touched[pid] = entry
+                changed = True
+            return changed
+        except (psutil.Error, OSError):
+            return False
+        finally:
+            kernel32.CloseHandle(handle)
 
     def _bloat_candidates(self, min_rss_mib: float = 120.0, cap: int = 24) -> tuple[list[tuple[int, str, int]], int | None]:
         """On-demand enumeration (stance apply is user-triggered, never a background loop)."""
@@ -1948,23 +1968,33 @@ class AncillaService:
     def _restore_touched_processes(self) -> list[int]:
         restored: list[int] = []
         for pid, entry in list(self._touched.items()):
-            if os.name == "nt" and (entry.get("affinity") is not None or entry.get("ecoqos") is not None):
-                handle = _open_proc_steering(pid)
-                if handle:
-                    try:
-                        if entry.get("affinity") is not None:
-                            _set_affinity(handle, entry["affinity"])
-                        if entry.get("ecoqos") is not None:
-                            _set_ecoqos(handle, bool(entry["ecoqos"]))
-                    finally:
-                        kernel32.CloseHandle(handle)
-            if entry.get("priority") is not None:
-                try:
-                    psutil.Process(pid).nice(entry["priority"])
-                except Exception:
-                    pass
-            self._touched.pop(pid, None)
-            restored.append(pid)
+            try:
+                proc = psutil.Process(pid)
+                if proc.create_time() != entry["created"]:
+                    # Never apply an exited process's settings to a reused PID.
+                    self._touched.pop(pid)
+                    continue
+                if "affinity" in entry or "ecoqos" in entry:
+                    handle = _open_proc_steering(pid)
+                    if handle:
+                        try:
+                            if proc.is_running():
+                                if "affinity" in entry and _set_affinity(handle, entry["affinity"]):
+                                    del entry["affinity"]
+                                if "ecoqos" in entry and _set_ecoqos(handle, entry["ecoqos"]):
+                                    del entry["ecoqos"]
+                        finally:
+                            kernel32.CloseHandle(handle)
+                if "priority" in entry:
+                    proc.nice(entry["priority"])
+                    del entry["priority"]
+                if len(entry) == 1:  # Only creation time remains.
+                    self._touched.pop(pid)
+                    restored.append(pid)
+            except psutil.NoSuchProcess:
+                self._touched.pop(pid, None)
+            except (psutil.Error, OSError):
+                continue  # Retain unresolved originals for a later retry.
         return restored
 
     def _base_topology_step(self, stance: str) -> dict[str, Any]:
@@ -1975,8 +2005,8 @@ class AncillaService:
         if stance == "balanced":
             restored = self._restore_touched_processes()
             result["steered"] = restored
-            result["note"] = (f"Restored original affinity/EcoQoS/priority on {len(restored)} previously steered PID(s)."
-                              if restored else "No previously steered PIDs to restore.")
+            result["ok"] = not self._touched
+            result["note"] = f"Restored {len(restored)} previously steered process(es). {len(self._touched)} pending."
             return result
         candidates, fg = self._bloat_candidates()
         if not candidates:
@@ -1986,17 +2016,8 @@ class AncillaService:
         if stance == "apex" and not topo.get("homogeneous"):
             e_mask, p_mask = int(topo["e_mask"]), int(topo["p_mask"])
             for pid, _name, _rss in candidates:
-                self._record_original(pid)
-                handle = _open_proc_steering(pid)
-                if not handle:
-                    continue
-                try:
-                    aff_ok = _set_affinity(handle, e_mask)
-                    eco_ok = _set_ecoqos(handle, True)
-                    if aff_ok or eco_ok:
-                        steered.append(pid)
-                finally:
-                    kernel32.CloseHandle(handle)
+                if self._steer_process(pid, True, e_mask):
+                    steered.append(pid)
             if fg and fg > 4:
                 fg_name = ""
                 fg_cmd = ""
@@ -2007,29 +2028,14 @@ class AncillaService:
                 except Exception:
                     pass
                 blocked_fg, _r = self.is_protected_process(fg, fg_name, fg_cmd)
-                if fg_name and not blocked_fg:
-                    self._record_original(fg)
-                    handle = _open_proc_steering(fg)
-                    if handle:
-                        try:
-                            _set_affinity(handle, p_mask)
-                            _set_ecoqos(handle, False)
-                        finally:
-                            kernel32.CloseHandle(handle)
-                        steered.append(fg)
-            result["note"] = (f"E-core affinity + EcoQoS on {len([p for p in steered if p != fg])} background bloat PID(s); "
-                              "foreground app pinned to P-cores with EcoQoS off.")
+                if fg_name and not blocked_fg and self._steer_process(fg, False, p_mask):
+                    steered.append(fg)
+            result["note"] = (f"Background steering applied to {len([p for p in steered if p != fg])} PID(s). "
+                              + ("Foreground steering applied." if fg in steered else "No foreground steering."))
         else:
             for pid, _name, _rss in candidates:
-                self._record_original(pid)
-                handle = _open_proc_steering(pid)
-                if not handle:
-                    continue
-                try:
-                    if _set_ecoqos(handle, True):
-                        steered.append(pid)
-                finally:
-                    kernel32.CloseHandle(handle)
+                if self._steer_process(pid, True):
+                    steered.append(pid)
             result["note"] = ("Homogeneous silicon: EcoQoS execution-speed throttling on "
                               f"{len(steered)} background bloat PID(s) — no E-core mask exists to steer to."
                               if stance == "apex" else
@@ -2133,7 +2139,8 @@ class AncillaService:
                     blocked, _reason = self.is_protected_process(pid, p.info.get("name") or "", cmdline_str)
                     if blocked:
                         continue
-                    self._record_original(pid)
+                    entry = self._process_originals(p)
+                    priority = p.nice()
                     if _empty_process_working_set(pid):
                         trimmed += 1
                         try:
@@ -2142,6 +2149,8 @@ class AncillaService:
                             after = rss
                         reclaimed += max(0, rss - after)
                     p.nice(psutil.BELOW_NORMAL_PRIORITY_CLASS)
+                    entry.setdefault("priority", priority)
+                    self._touched[pid] = entry
                     lowered += 1
                     pids.append(pid)
                 except (psutil.NoSuchProcess, psutil.AccessDenied):
@@ -2154,11 +2163,19 @@ class AncillaService:
 
     def apply_stance(self, stance: str, respect_manual_gpu: bool | None = None,
                      include_hygiene: bool | None = None, source: str = "command") -> dict[str, Any]:
+        with self._mode_lock:
+            # An evaluation may already be in flight when the user selects Normal.
+            if source == "autopilot" and not self.autopilot.is_enabled():
+                return {"ok": False, "summary": "Autopilot disabled. Skipped pending stance."}
+            return self._apply_stance_locked(stance, respect_manual_gpu, include_hygiene, source)
+
+    def _apply_stance_locked(self, stance, respect_manual_gpu, include_hygiene, source):
         t0 = time.perf_counter()
         stance = str(stance or "").strip().lower()
         if stance not in {"apex", "balanced", "cryo"}:
             return {"ok": False, "summary": f"Unknown stance '{stance}' — choose apex, balanced or cryo."}
         gpu_revision = self._gpu_policy(respect_manual_gpu)
+        self._normal_mode = False
         if include_hygiene is not None:
             self._include_hygiene = bool(include_hygiene)
         before = self._read_base_state()
@@ -2210,45 +2227,79 @@ class AncillaService:
                        "hygiene_receipt": result.get("hygiene_receipt")},
         })
 
+    def set_normal_mode(self) -> dict[str, Any]:
+        """Stop policy-driven changes and unwind only Ancilla's CPU settings."""
+        with self._mode_lock:
+            self.autopilot.disable()
+            self._include_hygiene = False
+            return self._restore_cpu_locked(normal=True)
+
     def restore_baseline(self) -> dict[str, Any]:
-        if self._baseline is None:
-            return {"ok": False, "summary": "No pre-tune baseline captured yet — nothing to restore.",
-                    "base_state_receipt": None}
+        with self._mode_lock:
+            if self._baseline is None:
+                return {"ok": False, "summary": "No pre-tune baseline captured yet — nothing to restore.",
+                        "base_state_receipt": None}
+            return self._restore_cpu_locked(normal=False)
+
+    def _restore_cpu_locked(self, *, normal: bool) -> dict[str, Any]:
         steps: list[dict[str, Any]] = []
-        if os.name == "nt":
-            guid = self._baseline.get("power_scheme_guid")
-            if guid:
+        baseline = self._baseline
+        if baseline is not None or self._stance is not None:
+            guid = (baseline or {}).get("power_scheme_guid")
+            if os.name == "nt":
                 try:
-                    rc = powrprof.PowerSetActiveScheme(None, ctypes.byref(_guid_to_ctype(guid)))
-                    steps.append({"part": "power", "ok": rc == 0,
-                                  "note": (f"Power scheme restored to baseline '{self._baseline.get('power_scheme') or guid}'."
-                                           if rc == 0 else f"Power scheme restore returned {rc}.")})
+                    if not guid:
+                        raise ValueError("No saved Windows power scheme")
+                    if _active_power_guid() != guid:
+                        rc = powrprof.PowerSetActiveScheme(None, ctypes.byref(_guid_to_ctype(guid)))
+                        if rc != 0:
+                            raise OSError(f"PowerSetActiveScheme returned {rc}")
+                        if _active_power_guid() != guid:
+                            raise OSError("Windows did not confirm the saved scheme")
+                    steps.append({"part": "power", "ok": True, "note": "Saved Windows power scheme verified."})
                 except Exception as exc:
-                    steps.append({"part": "power", "ok": False, "note": f"Power restore failed: {exc}"})
-        self._timer_worker.set_period(False)
-        steps.append({"part": "timer", "ok": True, "note": "1.0 ms timer request released (dedicated timer thread)."})
-        restored = self._restore_touched_processes()
-        steps.append({"part": "processes", "ok": True,
-                      "note": f"Restored original affinity/EcoQoS/priority on {len(restored)} touched PID(s)."})
-        after = self._read_base_state()
-        receipt = {"stance": None, "source": "restore", "before": None, "after": after,
-                   "gpu_note": "GPU untouched by Restore Baseline — manual GPU settings were never modified while locked.",
+                    steps.append({"part": "power", "ok": False, "note": f"Power restore failed: {exc}."})
+            released = self._timer_worker.set_period(False)
+            steps.append({"part": "timer", "ok": released,
+                          "note": "Timer request released." if released else "Timer release unconfirmed."})
+        if self._touched:
+            restored = self._restore_touched_processes()
+            steps.append({"part": "processes", "ok": not self._touched,
+                          "note": f"Restored {len(restored)} process(es). {len(self._touched)} pending.",
+                          "pending_pids": sorted(self._touched)})
+        ok = all(step["ok"] for step in steps)
+        self._restore_pending = not ok
+        self._normal_mode = normal and ok
+        if ok:
+            self._stance = None
+            # The next tuning session must capture any subsequent Windows/user changes.
+            self._baseline = None
+        self._readback_cache = None
+        receipt = {"stance": self._stance, "source": "normal" if normal else "restore",
+                   "before": None, "after": self._read_base_state(),
+                   "gpu_note": "No GPU command sent.", "respect_manual_gpu": self._respect_manual_gpu,
                    "non_tuned_boundaries": list(NON_TUNED_BOUNDARIES), "steps": steps,
-                   "baseline": dict(self._baseline)}
-        self._stance = None
+                   "baseline": baseline, "include_hygiene": self._include_hygiene}
         self._last_receipt = receipt
         self._last_stance_at = _utc_iso()
-        self._readback_cache = None
-        notes = " ".join(step.get("note", "") for step in steps if step.get("note"))
-        return {"ok": True, "summary": f"Baseline restored — {notes} Stance cleared.",
+        if normal:
+            summary = ("Normal mode active. Windows manages CPU scheduling." if ok else
+                       "Normal mode incomplete. Retry to restore the remaining CPU settings.")
+            summary += " Autopilot and workload hygiene off. No GPU command sent."
+        else:
+            summary = "Baseline restored. Stance cleared." if ok else "Baseline restore incomplete. Retry restore."
+        return {"ok": ok, "summary": " ".join([summary] + [step["note"] for step in steps]),
+                "normal_mode": self._normal_mode, "restore_pending": self._restore_pending,
                 "base_state_receipt": receipt}
 
     def set_autopilot(self, enable: bool) -> dict[str, Any]:
-        if enable:
-            self.autopilot.enable()
-            return {"ok": True, "summary": "AI Workload Autopilot ENABLED — 4s evaluation cadence, >=20s hysteresis cooldown; manual GPU lock preserved."}
-        self.autopilot.disable()
-        return {"ok": True, "summary": "AI Workload Autopilot disabled — current stance left in place (use Restore Baseline to revert)."}
+        with self._mode_lock:
+            if enable:
+                self._normal_mode = False
+                self.autopilot.enable()
+                return {"ok": True, "summary": "AI Workload Autopilot ENABLED — 4s evaluation cadence, >=20s hysteresis cooldown; manual GPU lock preserved."}
+            self.autopilot.disable()
+            return {"ok": True, "summary": "AI Workload Autopilot disabled — current stance left in place (use Restore Baseline to revert)."}
 
     def set_bench_mode(self, enabled: bool) -> dict[str, Any]:
         self._bench_paused = bool(enabled)
@@ -2715,7 +2766,7 @@ class AncillaService:
     def execute_direct_action(self, action: str, pid: int | None = None,
                               options: dict[str, Any] | None = None) -> dict[str, Any]:
         """Direct 1-click UI actions (kill_frozen, trim_memory, kill_pid, trim_pid, unload,
-        set_stance, set_gpu_lock, restore_baseline, toggle_autopilot, bench_mode, why_stutter,
+        set_stance, set_normal_mode, set_gpu_lock, restore_baseline, toggle_autopilot, bench_mode, why_stutter,
         scan_anomalies, xray_process, get_base_state)."""
         options = options if isinstance(options, dict) else {}
         if action == "set_gpu_lock":
@@ -2754,6 +2805,9 @@ class AncillaService:
             res = self.apply_stance(stance, respect_manual_gpu=options.get("respect_manual_gpu"),
                                     include_hygiene=options.get("include_hygiene"), source="button")
             intent = "set_stance"
+        elif action == "set_normal_mode":
+            res = self.set_normal_mode()
+            intent = "set_normal_mode"
         elif action == "restore_baseline":
             res = self.restore_baseline()
             intent = "restore_baseline"
@@ -3135,6 +3189,8 @@ class AncillaService:
             "recent_events": events[-15:],
             "base_state": {
                 "stance": self._stance,
+                "normal_mode": self._normal_mode,
+                "restore_pending": self._restore_pending,
                 "respect_manual_gpu": gpu_locked,
                 "gpu_job": gpu_job,
                 "include_hygiene": self._include_hygiene,

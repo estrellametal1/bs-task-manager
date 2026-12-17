@@ -3,7 +3,7 @@
 **A zero-install, zero-cloud Windows hardware dashboard with a soul.**
 BrainSlayer OS · DNAi Task Manager Suite · EMP Software (Estrella Metal Productions)
 
-[![Portable](https://img.shields.io/badge/release-0.12.2%20portable-58d5ff)]()
+[![Portable](https://img.shields.io/badge/release-0.12.3%20portable-58d5ff)]()
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-ff5533)]()
 [![GPU VRAM](https://img.shields.io/badge/GPU%20VRAM-0%20MiB%20policy-ffd479)]()
 [![License](https://img.shields.io/badge/license-MIT-a9b5c5)](LICENSE)
@@ -57,7 +57,7 @@ on your CPU.
 For complete commands, voice modes, Process X-Ray details, and Tuner stances, see **[ANCILLA_AND_TUNER_GUIDE.md](ANCILLA_AND_TUNER_GUIDE.md)**.
 
 - **Ancilla Command Deck (`Ctrl+K` / `⚡ ANCILLA`) & Voice (`🎙️ VOICE`):** Runs 100% on-CPU (`0 MiB VRAM`) in **Direct** (no wake word) or **Wake word (`"Ancilla"`)** mode. Supports tactical one-click chips (*Kill Frozen Apps*, *Trim Background RAM*, *PC Sitrep*, *Restart Explorer*, *Why Did It Stutter?*, *Leak & Livelock Scan*), **Process X-Ray**, theme/lighting commands, thermal alerts, and safety guards (`BLOCKED_NEGATION`, `BLOCKED_PROTECTED_PROCESS`).
-- **Tuner & Fans** lets you choose **Apex**, **Balanced** or **Cryo** and review the **Before → After** receipt. Use **Restore Baseline** to revert the Windows tuning. **Workload Hygiene** and **AI Autopilot** are optional. Both the ZIP and installer show **Monitor only** for GPU control and leave GPU clocks, power limits and fan curves unchanged.
+- **Tuner & Fans** offers **Normal** for Windows-managed CPU scheduling. Choose **Low Latency**, **Balanced** or **Cryo** and review the **Before → After** receipt. Use **Restore Baseline** to revert the Windows tuning. **Workload Hygiene** and **AI Autopilot** are optional. Both the ZIP and installer show **Monitor only** for GPU control and leave GPU clocks, power limits and fan curves unchanged.
 
 ## Repository layout
 

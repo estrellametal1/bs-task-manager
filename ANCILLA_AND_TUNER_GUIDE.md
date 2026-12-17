@@ -1,4 +1,4 @@
-# BS Task Manager 0.12.2 — Ancilla AI & Tuner Quick-Start Guide
+# BS Task Manager 0.12.3 — Ancilla AI & Tuner Quick-Start Guide
 
 **Zero-install, zero-cloud, 0 MiB GPU VRAM Windows hardware dashboard.**  
 BrainSlayer OS · DNAi Task Manager Suite · EMP Software (Estrella Metal Productions)
@@ -108,13 +108,21 @@ Scroll the page or use the section links to jump between **Ancilla** and **Profi
 - **Cryo · Efficiency:** Switches to **Power Saver** (or Balanced fallback) for cool, quiet light use or idle periods.
 - **Restore Baseline:** One-click revert to the exact Windows power scheme, kernel timer resolution, and per-PID affinity/EcoQoS state captured before your first modification. Timer resolution is also restored automatically when the app exits.
 
-### Measured GPU tuning in installations with a local controller
+### Everyday use and hardware tuning
 
-The public ZIP and installer provide GPU monitoring only. If the separate controller is installed, open **Profiles & Automatic Tuner** and choose **Gaming**, **Math & Science** (FP64), or **AI Work**. Previous Math and Science selections use the same FP64 workload.
+Select **Normal** under **Tuning & Overclocking Options** to turn off Ancilla Autopilot and workload hygiene, release the timer request and restore Windows CPU settings saved during this session. Windows then manages scheduling. Check the restore receipt for any pending settings. GPU settings and fan curves have their own controls.
 
-**AI Work** has two distinct controls. The manual preset sets stock clocks, automatic fans and a 90% power ceiling. The measured tuner compares 100%, 95%, 90% and 85% of factory power over three rounds. It checks synthetic FP16 prompt processing and decoding against FP64 reference samples. It recommends a lower cap only if measured board power drops by at least 3% and both phases stay within the timing limits in every paired round (median +3%, 90th percentile +5%). Actual model throughput depends on the workload.
+The public ZIP and installer provide GPU monitoring only. With a separate local controller, **Gaming OC** and **Apex Tuning** open the relevant test. Merely choosing a test leaves the hardware unchanged.
 
-Close competing tuners, unload resident models and start from stock. The test restores stock settings and checks the result. Applying a measured candidate requires a separate action. **Lock Manual GPU Settings** protects against automatic changes by Ancilla stances and Autopilot. Explicit controller commands are separate.
+- **Gaming** compares GPU core offsets of 0, +15, +30 and +45 MHz at factory power using synthetic FP32 work. Confirm actual game performance separately.
+- **Math & Science** uses an FP64 test. The older Math and Science names dispatch to this combined profile.
+- **AI Work → Apex OC** compares a stock baseline with three combinations of higher GPU core clocks and power limits. The controller shows the actual limits before requesting separate consent. It keeps GPU memory at stock, requests 100% GPU fan duty for all four levels and repeats the levels in three rotated rounds. A candidate must beat stock in each matched round and deliver at least 1% median speedup. Each phase must stay within 5% of stock for median and 90th-percentile latency. A higher ceiling alone does not guarantee a faster result.
+- **AI Work → Efficiency** compares 100%, 95%, 90% and 85% of factory power at stock clocks. An eligible lower cap needs at least 3% less measured board power with at most 3% median and 5% p90 slowdown in both phases of every paired round.
+- **AI Work baseline** is a separate manual preset. It restores factory power, stock clocks and automatic fans.
+
+AI tests use synthetic FP16 prompt processing and decoding with FP64 reference samples. They cannot certify real model throughput or long-term stability. Close competing utilities and unload GPU workloads. Start from stock on an idle, cool card. Save work before testing. Overclocking can increase heat and cause instability or data loss. Check the stock restoration receipt before applying a candidate. Measured settings require a second, explicit command.
+
+**Low Latency** is the Windows CPU policy also known as the Apex stance. Autopilot cannot start an overclock. **Lock Manual GPU Settings** protects the GPU from stance changes. CPU ratios, RAM profiles, drive firmware and disk write caching are outside these controls.
 
 ### Tuner Options
 

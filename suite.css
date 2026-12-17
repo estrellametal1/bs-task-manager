@@ -1378,3 +1378,20 @@ body.bench-mode .ancilla-voice.listening{animation:none}
 /* Keep the status line readable without consuming the workspace on short screens. */
 footer{white-space:normal;max-height:3.9em;overflow:auto;text-overflow:clip;overflow-wrap:anywhere}
 .brand-sub{white-space:normal;overflow:visible}
+
+/* Tuning and overclocking share the page scroll and the controller readback. */
+#tuning-page .mode-board{display:grid;gap:10px;border-top:2px solid var(--accent)}
+.mode-board .row{flex-wrap:wrap;gap:6px}
+.mode-board :is(h3,p){margin:0}
+.mode-picker,.mode-readings{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))}
+#tuning-page .mode-picker button{display:grid;gap:5px;background:var(--panel-well);text-align:left;padding:12px;line-height:1.35}
+.mode-picker strong{color:var(--accent);font-size:14px}
+.mode-picker small{font-size:12px;color:var(--muted)}
+#tuning-page .mode-picker #mode-apex strong{color:var(--orange)}
+.mode-board summary{cursor:pointer;color:var(--text);font-size:12px}
+.mode-readings>div{margin-top:9px;border-left:2px solid var(--line);padding:4px 10px;color:var(--muted);font-size:12px;line-height:1.45}
+.mode-readings :is(b,span){display:block;color:var(--text);margin-bottom:4px}
+.mode-readings button{margin-top:6px;padding:3px 6px}
+#tuning-page #upper-ack{border-left:3px solid var(--orange);padding:8px 10px;margin:8px 0;background:var(--panel-well)}
+#tuning-page #upper-ack .tune-note{padding:0;border:0;background:none;margin-bottom:0}
+#tuning-page :is(.mode-picker button,#mode-board,#ai-options,#upper-ack)[hidden]{display:none!important}

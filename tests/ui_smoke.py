@@ -13,8 +13,15 @@ def run():
         page.set_default_timeout(5000)
         errors, commands = [], []
         page.on("pageerror", lambda e: errors.append(str(e)))
-        base = dict(respect_manual_gpu=True, gpu_controller_state="NOT_ENABLED", autopilot={"enabled": False})
+        base = dict(normal_mode=False, respect_manual_gpu=True, gpu_controller_state="NOT_ENABLED", autopilot={"enabled": False})
 
+        gpu = dict(request_token="fixture", apex_available=True, apex_limits_w=[450, 460, 470, 480],
+                   controller={"state": "NOT_ENABLED"}, competing_controllers=[], sample={
+                       "available": True, "temperature_c": 40, "utilization_percent": 0,
+                       "power": {"current_w": 450, "default_w": 450, "limits_w": [150, 480]},
+                       "core_offset": {"current": 0}, "memory_offset": {"current": 0},
+                       "vram_total_bytes": 24*2**30, "vram_used_bytes": 2**30,
+                       "fans": {"values": [{"policy": 0, "duty": 30}]}})
         def respond(route):
             req = route.request
             if not req.url.startswith("http://localhost/"):
@@ -25,10 +32,17 @@ def run():
             if name == "api/ancilla/status":
                 return route.fulfill(json={"request_token": "fixture", "base_state": base})
             if name == "api/gpu":
-                return route.fulfill(json={"request_token": "fixture", "controller": {"state": base["gpu_controller_state"]}})
+                gpu["controller"]["state"] = base["gpu_controller_state"]
+                return route.fulfill(json=gpu)
+            if name == "api/gpu/command":
+                commands.append(req.post_data_json)
+                return route.fulfill(json={"state": "QUEUED"})
             if name == "api/ancilla/command":
                 data = req.post_data_json
                 commands.append(data)
+                if data["action"] == "set_normal_mode":
+                    base.update(normal_mode=True, stance=None, autopilot={"enabled": False})
+                    return route.fulfill(json={"ok": True, "result": {"normal_mode": True}})
                 if data["action"] == "set_gpu_lock":
                     base["respect_manual_gpu"] = data["respect_manual_gpu"]
                 elif data["action"] == "set_stance":
@@ -93,6 +107,35 @@ def run():
         page.locator('[data-op="reset"]').click()
         page.locator('[data-op="save"]').click()
         assert page.locator("#perf-ram-chart").is_visible()
+        base["gpu_controller_state"] = "READY"
+        page.locator("#tab-tuning").click()
+        page.locator("#mode-apex").click()
+        page.wait_for_function("document.getElementById('gpu-controller-state').textContent.includes('READY')")
+        assert workload.input_value() == "AI Work"
+        assert "480 W / +45 MHz" in page.locator("#apex-plan").inner_text()
+        before = len(commands)
+        page.locator("#gpu-risk").check()
+        assert page.locator("#gpu-tune").is_disabled()
+        page.locator("#apex-risk").check()
+        assert page.locator("#gpu-tune").is_enabled()
+        page.locator("#mode-gaming").click()
+        assert workload.input_value() == "Gaming"
+        page.locator("#mode-apex").click()
+        assert not page.locator("#apex-risk").is_checked()
+        page.locator("#apex-risk").check()
+        page.once("dialog", lambda d: d.dismiss())
+        page.locator("#gpu-tune").click()
+        assert len(commands)==before
+        page.once("dialog", lambda d: d.accept())
+        page.locator("#gpu-tune").click()
+        page.wait_for_timeout(250)
+        assert commands[-1] == dict(action="tune",profile="Apex",acknowledge_risk=True,acknowledge_upper_power=True)
+        page.once("dialog", lambda d: d.accept())
+        page.locator("#mode-normal").click()
+        page.wait_for_function("document.getElementById('mode-state').textContent.includes('Normal')")
+        assert commands[-1] == {"action": "set_normal_mode"}
+        page.locator("#mode-hardware summary").click()
+        assert page.evaluate("()=>{const e=document.getElementById('tuning-page');return e.scrollWidth<=e.clientWidth+1}")
         assert not errors, errors
         browser.close()
         print("Offline UI checks passed")
