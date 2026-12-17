@@ -147,6 +147,30 @@ _WAKE_PREFIX_RE = re.compile(
 )
 
 
+# An older or stale neural worker can label a capacity question as a trim.
+# This independent gate applies to natural language only, never button actions.
+_TRIM_REQUEST = re.compile(
+    r"(?:(?:can|could|would|will) you )?(?:please )?"
+    r"(?:trim|clean|reclaim|purge|flush|optimize|reduce|free) "
+    r"(?:(?:up|the|my|some|all|idle|background|app|system) )*"
+    r"(?:ram|memory|working sets?)(?: usage)?(?: (?:please|now))*"
+)
+
+
+def _explicit_trim_request(text: str) -> bool:
+    text = _WAKE_PREFIX_RE.sub("", text.strip(), count=1)
+    words = re.findall(r"[a-z0-9_-]+", text.lower().replace("'", "").replace("’", ""))
+    if words and words[0] in {"hey", "yo", "ok", "okay"}:
+        words.pop(0)
+    if words and words[0] in {"ancilla", "deus", "computer"}:
+        words.pop(0)
+    if "free" in words and not {"up", "please", "you", "now"}.intersection(words):
+        return False
+    if "usage" in words and "reduce" not in words:
+        return False
+    return _TRIM_REQUEST.fullmatch(" ".join(words)) is not None
+
+
 def resolve_roar_wav(base_dir: Path = HERE) -> Path | None:
     """Locate the BrainSlayer boot combat roar WAV in ancilla_bin/ or root."""
     for candidate in (base_dir / "ancilla_bin" / "brainslayer_roar.wav", base_dir / "brainslayer_roar.wav"):
@@ -267,6 +291,7 @@ $coreCommands = @(
   "kill frozen apps", "kill all frozen applications", "close stuck programs", "terminate unresponsive windows",
   "kill not responding apps", "fix frozen apps", "end frozen tasks",
   "check for frozen apps", "scan for stuck windows", "are any apps frozen", "list hung applications",
+  "how much memory is free", "how much ram is available", "how much vram is free", "show memory usage",
   "clean memory", "free up ram", "clean background ram", "trim working sets", "optimize memory", "reclaim ram",
   "restart explorer", "restart windows explorer", "fix frozen taskbar", "reset taskbar",
   "diagnose pc", "status report", "whats slowing down my pc", "what is eating my ram", "what is using my gpu",
@@ -2577,6 +2602,37 @@ class AncillaService:
             "summary": "Windows Explorer shell & taskbar restarted cleanly.",
         }
 
+    def _memory_status(self, text: str) -> dict[str, Any]:
+        """Answer from current counters, without changing any process or device."""
+        video = re.search(r"\b(?:vram|gpu|video|graphics)\b", text, re.I) is not None
+        label = "VRAM" if video else "RAM"
+        try:
+            if video:
+                if self.gpu is not None:
+                    sample = self.gpu.snapshot().get("sample") or {}
+                else:
+                    from portable_gpu import read_gpu
+                    sample = read_gpu()
+                if not sample.get("available"):
+                    raise ValueError("no GPU readback")
+                total = sample["vram_total_bytes"]
+                available = total - sample["vram_used_bytes"]
+            else:
+                memory = psutil.virtual_memory()
+                total, available = memory.total, memory.available
+            if not (total > 0 and 0 <= available <= total):
+                raise ValueError("invalid counters")
+        except (ImportError, KeyError, OSError, RuntimeError, TypeError, ValueError, psutil.Error):
+            return {"ok": False, "summary": f"{label} counters unavailable. No memory was trimmed."}
+        used = total - available
+        gib = 1024 ** 3
+        return {
+            "ok": True, "resource": label, "available_bytes": available,
+            "used_bytes": used, "total_bytes": total,
+            "summary": (f"{label}: {available / gib:.2f} GiB available of {total / gib:.2f} GiB. "
+                        f"{used / gib:.2f} GiB in use ({100 * used / total:.1f}%)."),
+        }
+
     def _act_diagnose_pc(self) -> dict[str, Any]:
         snap = self.observer.snapshot() if self.observer is not None else {}
         hw = snap.get("hardware") or {}
@@ -2810,8 +2866,14 @@ class AncillaService:
         elif intent == "kill_process":
             result = self._act_kill_process(slots.get("target_process", ""), slots.get("target_pid"))
             msg = result["summary"]
-        elif intent == "trim_memory":
-            result = self._act_trim_memory()
+        elif intent in {"memory_status", "trim_memory"}:
+            if intent == "trim_memory" and _explicit_trim_request(text):
+                result = self._act_trim_memory()
+            elif intent == "memory_status" or re.search(r"\b(?:ram|memory|vram)\b", text, re.I):
+                intent = "memory_status"
+                result = self._memory_status(text)
+            else:
+                result = {"ok": False, "summary": "No explicit memory trim request. No action taken."}
             msg = result["summary"]
         elif intent == "set_priority":
             result = self._act_set_priority(slots.get("target_process", ""), slots.get("target_pid"), slots.get("priority", "below_normal"))

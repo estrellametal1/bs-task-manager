@@ -43,6 +43,14 @@ def run():
         page.route("**/*", respond)
         page.goto("http://localhost/index.html?nosplash=1&tab=tuning")
         page.locator("#tab-tuning").click()
+        workload = page.locator("#tune-profile")
+        assert workload.locator("option").all_text_contents() == ["Gaming", "Math & Science", "AI Work"]
+        workload.select_option(label="AI Work")
+        assert "FP16" in page.locator("#tune-description").inner_text()
+        assert page.locator("#gpu-tune").is_disabled()
+        workload.select_option(label="Math & Science")
+        assert "FP64" in page.locator("#tune-description").inner_text()
+        assert not commands
         lock = page.locator("#ancilla-gpu-lock")
         lock.uncheck()
         page.wait_for_function("document.querySelector('#ancilla-ro-gpu').textContent.includes('Unlocked')")

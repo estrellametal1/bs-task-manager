@@ -1,4 +1,4 @@
-# BS Task Manager 0.12.1 — Ancilla AI & Tuner Quick-Start Guide
+# BS Task Manager 0.12.2 — Ancilla AI & Tuner Quick-Start Guide
 
 **Zero-install, zero-cloud, 0 MiB GPU VRAM Windows hardware dashboard.**  
 BrainSlayer OS · DNAi Task Manager Suite · EMP Software (Estrella Metal Productions)
@@ -42,6 +42,10 @@ Ancilla runs **100% locally on your CPU** (`0 MiB GPU VRAM`, zero cloud calls, z
 - **Hands-Free Voice (`🎙️ VOICE`):** Click once in the top bar to toggle the offline Windows speech engine (`System.Speech.Recognition`). Inside the Command Deck, choose your voice mode:
   - **Direct · no wake word** *(default)* — speak commands straight away.
   - **Wake word · "Ancilla"** — prefix commands with **`"Ancilla"`**, **`"Hey Ancilla"`**, **`"Deus"`**, **`"Brain Slayer"`**, or **`"BS"`**.
+
+### Check free memory
+
+Ask **How much memory is free?** for available RAM, or **How much VRAM is free?** for graphics memory. Both questions only read counters. Use **Trim Background RAM** when you actually want Ancilla to reclaim memory.
 
 ### 9 One-Click Tactical Chips (inside the Command Deck)
 
@@ -103,6 +107,14 @@ Scroll the page or use the section links to jump between **Ancilla** and **Profi
 - **Balanced · Speed Shift:** Standard **Balanced** Windows power plan for everyday mixed workloads.
 - **Cryo · Efficiency:** Switches to **Power Saver** (or Balanced fallback) for cool, quiet light use or idle periods.
 - **Restore Baseline:** One-click revert to the exact Windows power scheme, kernel timer resolution, and per-PID affinity/EcoQoS state captured before your first modification. Timer resolution is also restored automatically when the app exits.
+
+### Measured GPU tuning in installations with a local controller
+
+The public ZIP and installer provide GPU monitoring only. If the separate controller is installed, open **Profiles & Automatic Tuner** and choose **Gaming**, **Math & Science** (FP64), or **AI Work**. Previous Math and Science selections use the same FP64 workload.
+
+**AI Work** has two distinct controls. The manual preset sets stock clocks, automatic fans and a 90% power ceiling. The measured tuner compares 100%, 95%, 90% and 85% of factory power over three rounds. It checks synthetic FP16 prompt processing and decoding against FP64 reference samples. It recommends a lower cap only if measured board power drops by at least 3% and both phases stay within the timing limits in every paired round (median +3%, 90th percentile +5%). Actual model throughput depends on the workload.
+
+Close competing tuners, unload resident models and start from stock. The test restores stock settings and checks the result. Applying a measured candidate requires a separate action. **Lock Manual GPU Settings** protects against automatic changes by Ancilla stances and Autopilot. Explicit controller commands are separate.
 
 ### Tuner Options
 

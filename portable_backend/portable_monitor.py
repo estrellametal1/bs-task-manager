@@ -25,8 +25,8 @@ from portable_gpu import PortableTelemetry
 from system_metrics import SystemMetrics, read_ai_activity
 
 APPLICATION_ID = "DEUS_TASK_MANAGER_PORTABLE"
-BUILD_ID = "DEUS_TM_0121_20261217"
-VERSION = "0.12.1"
+BUILD_ID = "DEUS_TM_0122_20261217"
+VERSION = "0.12.2"
 HERE = Path(__file__).resolve().parent
 ASSETS = {"index.html": "text/html; charset=utf-8",
           "suite.js": "text/javascript; charset=utf-8",

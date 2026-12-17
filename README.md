@@ -3,7 +3,7 @@
 **A zero-install, zero-cloud Windows hardware dashboard with a soul.**
 BrainSlayer OS · DNAi Task Manager Suite · EMP Software (Estrella Metal Productions)
 
-[![Portable](https://img.shields.io/badge/release-0.12.1%20portable-58d5ff)]()
+[![Portable](https://img.shields.io/badge/release-0.12.2%20portable-58d5ff)]()
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-ff5533)]()
 [![GPU VRAM](https://img.shields.io/badge/GPU%20VRAM-0%20MiB%20policy-ffd479)]()
 [![License](https://img.shields.io/badge/license-MIT-a9b5c5)](LICENSE)
@@ -22,6 +22,7 @@ on your CPU.
 
 ## What you get
 
+- **Ask Ancilla about free memory.** “How much memory is free?” reports available RAM. Ask about VRAM for GPU memory. These questions leave working sets unchanged.
 - **Live hardware telemetry** — CPU (per-core + active), RAM, processes,
   disks, network, and GPU identity via NVIDIA NVML when present. Zero driver
   installs and zero scheduled helpers.

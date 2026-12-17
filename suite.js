@@ -20,7 +20,10 @@ panel('tuning','Tuning & Controls','<div class="page-heading"><div class="headin
 </div>
 <div class="profile-section" id="gpu-workloads">
 <h4>Manual GPU presets</h4>
-<p class="note" id="preset-access">Controller and risk acknowledgement required.</p><div class="profile-list" id="gpu-presets"></div><p id="preset-description" class="note"></p><h4>Measured GPU tuning</h4><div class="fields"><label for="tune-profile">Tuning workload</label><select id="tune-profile"><option>Gaming</option><option>Science</option><option>Math</option></select></div><p class="note">Evidence-based sweep: stock, +15, +30, +45 MHz core, three trials each. No memory OC/voltage sweep. ≤6 minutes; GPU ≥75 °C stops it. Restore Stock first. GPU must be idle and below 65 °C.</p><div class="button-row"><button id="gpu-tune" class="primary" disabled>Start measured tuning</button><button id="gpu-cancel" disabled>Cancel tuner</button></div><progress id="tune-progress" max="12" value="0"></progress><div id="tune-result" class="control-state"></div><p class="tune-note">This is a bounded empirical tuner, not an AI model. Short synthetic GEMM evidence does not prove game stability, FPS gain or CEC correctness. Science/Math stay stock unless independently workload-qualified. Candidates are saved, never auto-applied.</p><h3>Limits</h3><p class="note">No voltage, BIOS, driver or global scheduling changes. No background startup OC. Do not run MSI Afterburner or another tuning controller simultaneously. Synthetic trials run only after Start.</p></div></section></div>`);
+<p class="note" id="preset-access">Controller and risk acknowledgement required.</p><div class="profile-list" id="gpu-presets"></div><p id="preset-description" class="note"></p><h4>Measured GPU tuning</h4><div class="fields"><label for="tune-profile">Tuning workload</label><select id="tune-profile" aria-describedby="tune-description tune-checks"><option>Gaming</option><option>Math &amp; Science</option><option>AI Work</option></select></div>
+<p class="note" id="tune-description"></p>
+<p class="note">12 trials · up to 6 minutes · thermal stop at 75 °C. The test restores stock settings before reporting a result.</p>
+<div id="tune-checks" class="control-state"></div><div class="button-row"><button id="gpu-tune" class="primary" disabled>Start measured tuning</button><button id="gpu-cancel" disabled>Cancel tuner</button></div><progress id="tune-progress" max="12" value="0"></progress><div id="tune-result" class="control-state"></div><p class="tune-note">Synthetic trials do not certify real-world throughput, accuracy or long-term stability. No candidate is applied automatically.</p><h3>Limits</h3><p class="note">No voltage, BIOS, driver or global scheduling changes. No background startup OC. Do not run MSI Afterburner or another tuning controller simultaneously. Synthetic trials run only after Start.</p></div></section></div>`);
 panel('settings','Settings',heading('Settings','BS Task Manager · BrainSlayer OS — DNAi Task Manager Suite')+'<section class="panel bs-settings-theme-panel" id="bs-settings-theme-panel"><div class="row"><h3>Appearance &amp; Theme</h3><span class="badge">6 PRESETS</span></div><p class="note">Select the BrainSlayer OS command deck color theme. Persisted locally in this browser; voice &amp; Ancilla commands stay active.</p><div class="bs-settings-theme-row"><label class="theme-picker" for="deus-theme-select"><span>Color theme</span><select id="deus-theme-select" aria-label="Color theme"><option value="brainslayer">BrainSlayer · Forerunner</option><option value="cybermetal">Cyber-Metal · Neon Punk</option><option value="cryocore">Cryo-Core · Sub-Zero Venom</option><option value="hellforge">Hellforge · Thrash Crimson</option><option value="synthwave">Overdrive · Plasma Synth</option><option value="thermalsync">Thermal-Sync · Live Temp</option></select></label></div></section><details class="panel r9-policy-details"><summary>Collection and control policy</summary><dl><dt>System/GPU collection</dt><dd>1 Hz cached samples, not per-browser-client collection</dd><dt>CPU sensors</dt><dd id="suite-sensor-state">Checking helper</dd><dt>Wi-Fi</dt><dd>Read-only paired viewer. No fan, clock, power or tuning commands over LAN.</dd><dt>CEC</dt><dd>Evidence view only. No generation/restart/recoupling controls.</dd><dt>GPU control</dt><dd>Separate elevated helper. Driver readback required after writes; no startup writes.</dd><dt>Remaining hardware limits</dt><dd>Raw SPD, actual memory timings, DIMM/VRM sensors, true effective clocks and measured fan tachometers require qualified providers. Process GPU accounting is available for the verified local runner. Startup/service editing, voltage tuning and long-term tuning stability are not asserted.</dd></dl></details>');
 // R2 hardware inventory: source-qualified, read-only, uses existing /api/status.
 panel('hardware','Hardware specifications',heading('Hardware specifications','Read-only hardware identity and sensor data')+
@@ -1631,6 +1634,60 @@ const gpuCanEnable=new Set(['NOT_ENABLED','UNAVAILABLE','STOPPED','CONTROLLER_FA
 const gpuReady=new Set(['READY','IDLE','APPLIED_READBACK_VERIFIED','CANDIDATE_MEASURED','NO_CONSISTENT_GAIN','FIRMWARE_FANS_RESTORED']);
 let lastGpuError='';
 
+const workloadNotes={
+ 'Gaming':'FP32 graphics proxy. Test factory clocks and +15, +30 and +45 MHz. A measured candidate requires separate approval.',
+ 'Math & Science':'FP64 double-precision calculations. Test factory clocks and +15, +30 and +45 MHz. Results are advisory. Keep production calculations at stock.',
+ 'AI Work':'Sustained FP16 prompt processing and decoding. Compare 100%, 95%, 90% and 85% of factory power at stock clocks. Recommend a lower limit only if measured draw falls and both phases stay within the timing limits.'
+};
+function tuneBlockers(p,ai){
+ if(!p?.available)return ['Waiting for GPU readback'];
+ const reasons=[];
+ if(!(p.utilization_percent<=10))reasons.push('GPU must be idle (10% or less)');
+ if(!(p.temperature_c<65))reasons.push('GPU must be below 65 °C');
+ if(ai&&(!(p.vram_total_bytes-p.vram_used_bytes>=2*1024**3)||p.vram_used_bytes>=p.vram_total_bytes*.8))
+  reasons.push('Unload resident models before testing (under 80% VRAM used and at least 2 GiB free)');
+ if(!Number.isFinite(p.power?.default_w)||Math.abs(p.power.current_w-p.power.default_w)>.5||
+    p.core_offset?.current!==0||p.memory_offset?.current!==0||!p.fans?.values?.length||
+    p.fans.values.some(f=>f.policy===1))reasons.push('Restore stock settings and automatic fans before testing');
+ return reasons;
+}
+function measuredAllowed(c,p){
+ if(!p?.available||!p.uuid||!p.driver||c.uuid!==p.uuid||c.driver!==p.driver||
+    c.state!=='CANDIDATE_MEASURED'||c.stock_restored!==true||!c.settings||
+    c.profile!==$('tune-profile').value)return false;
+ if(c.profile==='Gaming')return [15,30,45].includes(c.selected_core_offset_mhz)&&c.settings.core_offset_mhz===c.selected_core_offset_mhz;
+ if(c.profile!=='AI Work')return false;
+ const s=c.settings;
+ return [85,90,95].includes(c.selected_cap_percent)&&s.core_offset_mhz===0&&s.memory_offset_mhz===0&&
+  s.fan_mode==='automatic'&&s.power_limit_w>0&&s.power_limit_w<p.power?.default_w&&
+  Math.abs(s.power_limit_w-p.power.default_w*c.selected_cap_percent/100)<=.5;
+}
+function workloadStatus(c){
+ const progress=$('tune-progress'),result=$('tune-result');
+ progress.max=c.total_trials||12;
+ progress.value=0;
+ if(c.state==='TUNING'){
+  progress.value=c.completed_trials||0;
+  const step=c.profile==='AI Work'?`${c.power_limit_w??'—'} W ceiling`:`+${c.offset_mhz??0} MHz`;
+  result.textContent=c.profile?`${c.profile} · Trial ${progress.value+1} / ${progress.max} · ${step} · ${Math.round(c.elapsed_seconds||0)} s · ${c.temperature_c??'—'} °C`:'Starting trial…';
+ }else if(['CANDIDATE_MEASURED','NO_CONSISTENT_GAIN'].includes(c.state)){
+  progress.value=progress.max;
+  const win=c.state==='CANDIDATE_MEASURED';
+  const restored=c.stock_restored?'Stock restoration verified.':'Stock restoration unverified.';
+  if(c.profile==='AI Work'){
+   const chosen=c.selected_cap_percent;
+   const fmt=n=>Number.isFinite(n)?n.toFixed(1):'—';
+   const draw=Object.entries(c.cap_results||{}).sort(([a],[b])=>Number(b)-Number(a))
+    .map(([cap,v])=>cap+'% → '+fmt(v.mean_power_w_median)+' W').join(' · ');
+   result.textContent=(win?`AI Work candidate: ${c.settings.power_limit_w} W (${chosen}%), stock clocks.`:'AI Work: no qualifying lower cap. Keep stock power.')+
+    '\nMedian board draw: '+draw+'\n'+restored+' No candidate was applied.';
+  }else{
+   result.textContent=(c.profile||'GPU')+' · '+(win?`Candidate +${c.selected_core_offset_mhz} MHz`:'No consistent gain')+
+    ` · Synthetic kernel ratio ${c.kernel_speedup?.toFixed(3)}×\n${restored} No candidate was applied.`;
+  }
+ }else result.textContent=c.error||'';
+}
+
 function controls(){
  const c=gpuState.controller||{}, state=c.state;
  const remote=Boolean(window.DEUS_READ_ONLY||latest?.phone_view_read_only);
@@ -1638,13 +1695,22 @@ function controls(){
  const ready=available&&gpuReady.has(state)&&!gpuState.competing_controllers?.length, risk=$('gpu-risk').checked;
  $('gpu-enable').disabled=!available||!gpuCanEnable.has(state);
  $('gpu-reset').disabled=!available||!!gpuState.competing_controllers?.length||(!gpuReady.has(state)&&!['RECOVERY_REQUIRED','FAILED'].includes(state));
- $('gpu-apply').disabled=$('gpu-tune').disabled=!ready||!risk;
+ const profile=$('tune-profile'),ai=profile.value==='AI Work';
+ profile.disabled=state==='TUNING'||gpuPending;
+ $('tune-description').textContent=workloadNotes[profile.value];
+ const blockers=tuneBlockers(gpuState.sample,ai);
+ $('tune-checks').textContent=state==='TUNING'?'':blockers.join(' · ');
+ $('gpu-apply').disabled=!ready||!risk;
+ $('gpu-tune').disabled=!ready||!risk||blockers.length>0;
  $('gpu-cancel').disabled=remote||!gpuToken||state!=='TUNING';
  document.querySelectorAll('[data-gpu-preset]').forEach(b=>b.disabled=!ready||!risk);
  $('gpu-fan-duty').disabled=$('gpu-fan-mode').value!=='manual';
  const measured=$('gpu-apply-measured');
- if(measured)measured.disabled=!ready||!risk||state!=='CANDIDATE_MEASURED'||c.profile!=='Gaming'||
-  c.uuid!==gpuState.sample?.uuid||c.driver!==gpuState.sample?.driver;
+ if(measured){
+  measured.hidden=!measuredAllowed(c,gpuState.sample);
+  measured.disabled=measured.hidden||!ready||!risk;
+  measured.textContent=ai?'Apply measured AI power limit':'Apply measured Gaming candidate';
+ }
  const access=$('preset-access');
  if(access)access.textContent=!gpuToken?'GPU commands unavailable.':gpuState.competing_controllers?.length?'Blocked by '+gpuState.competing_controllers.join(', ')+'.':!gpuReady.has(state)?
   'Controller: '+(state||'unknown')+'. See Manual GPU control.':!risk?
@@ -1653,13 +1719,19 @@ function controls(){
  window.refreshGpuLink?.();
 }
 async function gpuCommand(value){if(gpuPending||!gpuToken)return;lastGpuError='';gpuPending=true;controls();try{const r=await fetch('/api/gpu/command',{method:'POST',headers:{'Content-Type':'application/json','X-Deus-Token':gpuToken},body:JSON.stringify(value),signal:AbortSignal.timeout(10000)}),d=await r.json();if(!r.ok)throw Error(d.error||r.status);$('gpu-controller-state').textContent=`${d.state} · no success claim until driver readback`; }catch(e){lastGpuError='Command rejected: '+e.message;$('gpu-controller-state').textContent=lastGpuError;window.setTimeout(()=>gpuRefresh(),5000);return}finally{gpuPending=false;controls()}}
-async function gpuRefresh(){if(window.DEUS_READ_ONLY||latest?.phone_view_read_only){$('gpu-controller-state').textContent='Phone viewer is read-only. GPU changes require a local click.';gpuToken=null;controls();return}try{const r=await fetch('/api/gpu',{cache:'no-store',signal:AbortSignal.timeout(5000)}),d=await r.json();if(!r.ok)throw Error(d.error||r.status);gpuState=d;gpuToken=d.request_token;const p=d.sample||{},c=d.controller||{};$('gpu-control-device').textContent=p.available?`${p.name} · driver ${p.driver} · ${p.temperature_c} °C · ${p.elevated?'elevated':'dashboard unprivileged'}`:(p.error||p.reason||'GPU telemetry unavailable');$('gpu-settings-readback').textContent=p.core_offset?`Live readback: core ${p.core_offset.current} MHz offset · memory ${p.memory_offset?.current??'?'} MHz offset · power ${p.power?.current_w??'?'} W · fans ${(p.fans?.values||[]).map(f=>`${f.index}: ${f.duty}% ${f.policy===1?'manual':'firmware'}`).join(', ')}`:'Driver capabilities unavailable';$('gpu-controller-state').textContent=`Controller: ${c.state}\n${c.error||c.note||c.reason||''}${c.rollback?'\nRollback: '+c.rollback.state:''}`;if(!['TUNING','CANDIDATE_MEASURED','NO_CONSISTENT_GAIN'].includes(c.state)){
- $('tune-progress').value=0;
- $('tune-result').textContent=c.error||'';
-}
-if(c.state==='TUNING'){$('tune-progress').value=c.completed_trials||0;$('tune-result').textContent=`Trial ${(c.completed_trials||0)+1} / 12 · +${c.offset_mhz??0} MHz · ${Math.round(c.elapsed_seconds||0)} s · ${c.temperature_c??'?'} °C`}if(['CANDIDATE_MEASURED','NO_CONSISTENT_GAIN'].includes(c.state)){$('tune-progress').value=12;$('tune-result').textContent=`${c.state} · candidate +${c.selected_core_offset_mhz} MHz\nSynthetic kernel ratio ${c.kernel_speedup?.toFixed(3)}×; stock restored. Not game/CEC qualified.\nSaved under your LocalAppData / DeusTaskManager / GPU.`}controls()}catch(e){gpuToken=null;$('gpu-controller-state').textContent=`GPU controls unavailable: ${e.message}`;controls()}}
-$('gpu-risk').onchange=controls;$('gpu-fan-mode').onchange=controls;$('gpu-enable').onclick=()=>gpuCommand({action:'enable'});$('gpu-reset').onclick=()=>gpuCommand({action:'reset',acknowledge_risk:true});$('gpu-apply').onclick=()=>{const settings={core_offset_mhz:Number($('core-offset').value),memory_offset_mhz:Number($('memory-offset').value),power_limit_w:Number($('power-limit').value),fan_mode:$('gpu-fan-mode').value};if(settings.fan_mode==='manual')settings.fan_percent=Number($('gpu-fan-duty').value);gpuCommand({action:'apply',settings,acknowledge_risk:$('gpu-risk').checked})};$('gpu-tune').onclick=()=>{if(confirm('Save work and close GPU applications. Start up to six minutes of synthetic GPU load with temporary core offsets? This is not scientific/game stability qualification. Stock settings will be restored.'))gpuCommand({action:'tune',profile:$('tune-profile').value,acknowledge_risk:$('gpu-risk').checked})};$('gpu-cancel').onclick=()=>gpuCommand({action:'cancel'});
-for(const name of ['Stock','Gaming','Developing','Science','Math','Quiet']){const b=node('button',name);b.dataset.gpuPreset=name;b.disabled=true;b.onclick=()=>gpuCommand({action:'preset',profile:name,acknowledge_risk:$('gpu-risk').checked});b.onmouseenter=()=>$('preset-description').textContent=gpuState.presets?.[name]?.description||'Policy preset; no measured speed claim';$('gpu-presets').append(b)}
+async function gpuRefresh(){if(window.DEUS_READ_ONLY||latest?.phone_view_read_only){$('gpu-controller-state').textContent='Phone viewer is read-only. GPU changes require a local click.';gpuToken=null;controls();return}try{const r=await fetch('/api/gpu',{cache:'no-store',signal:AbortSignal.timeout(5000)}),d=await r.json();if(!r.ok)throw Error(d.error||r.status);gpuState=d;gpuToken=d.request_token;const p=d.sample||{},c=d.controller||{};$('gpu-control-device').textContent=p.available?`${p.name} · driver ${p.driver} · ${p.temperature_c} °C · ${p.elevated?'elevated':'dashboard unprivileged'}`:(p.error||p.reason||'GPU telemetry unavailable');$('gpu-settings-readback').textContent=p.core_offset?`Live readback: core ${p.core_offset.current} MHz offset · memory ${p.memory_offset?.current??'?'} MHz offset · power ${p.power?.current_w??'?'} W · fans ${(p.fans?.values||[]).map(f=>`${f.index}: ${f.duty}% ${f.policy===1?'manual':'firmware'}`).join(', ')}`:'Driver capabilities unavailable';$('gpu-controller-state').textContent=`Controller: ${c.state}\n${c.error||c.note||c.reason||''}${c.rollback?'\nRollback: '+c.rollback.state:''}`;workloadStatus(c);controls()}catch(e){gpuToken=null;$('gpu-controller-state').textContent=`GPU controls unavailable: ${e.message}`;controls()}}
+$('gpu-risk').onchange=controls;$('gpu-fan-mode').onchange=controls;$('gpu-enable').onclick=()=>gpuCommand({action:'enable'});$('gpu-reset').onclick=()=>gpuCommand({action:'reset',acknowledge_risk:true});$('gpu-apply').onclick=()=>{const settings={core_offset_mhz:Number($('core-offset').value),memory_offset_mhz:Number($('memory-offset').value),power_limit_w:Number($('power-limit').value),fan_mode:$('gpu-fan-mode').value};if(settings.fan_mode==='manual')settings.fan_percent=Number($('gpu-fan-duty').value);gpuCommand({action:'apply',settings,acknowledge_risk:$('gpu-risk').checked})};$('tune-profile').onchange=controls;
+$('gpu-tune').onclick=()=>{
+ const profile=$('tune-profile').value;
+ const mode=profile==='AI Work'?'temporary reductions in the power ceiling at stock clocks':'temporary GPU core offsets';
+ if(confirm(`Start ${profile} tuning? Save work and close GPU applications. This runs up to six minutes of synthetic load with ${mode}. Stock settings are restored afterward.`))
+  gpuCommand({action:'tune',profile,acknowledge_risk:$('gpu-risk').checked});
+};
+$('gpu-cancel').onclick=()=>gpuCommand({action:'cancel'});
+for(const name of ['Stock','Gaming','Developing','Math & Science','AI Work','Quiet']){const b=node('button',name);b.dataset.gpuPreset=name;b.disabled=true;b.onclick=()=>{
+ if(name==='AI Work'&&!confirm('Use the AI Work starting preset? This sets stock clocks, automatic fans and 90% of factory power. It does not run a benchmark or apply a measured result.'))return;
+ gpuCommand({action:'preset',profile:name,acknowledge_risk:$('gpu-risk').checked});
+};b.onfocus=b.onmouseenter=()=>$('preset-description').textContent=gpuState.presets?.[name]?.description||'Policy preset; no measured speed claim';$('gpu-presets').append(b)}
 // Register Lighting Studio before navigation initialization so it joins the Win11 vertical rail.
 panel('lighting','Lighting Studio',heading('Lighting Studio','BrainSlayer Neon & Chassis RGB · local HUD active · zero driver writes')+
  '<div class="lighting-grid">'+
@@ -1693,8 +1765,14 @@ if(new URLSearchParams(location.search).get('view')==='graphs')setGraphOnly(true
 gpuRefresh();setInterval(()=>{if(!document.hidden)gpuRefresh()},2000);
 // Keyboard navigation also applies to the vertical Windows 11 sidebar tabs.
 document.querySelectorAll('[role="tab"]').forEach(button=>button.onkeydown=e=>{const tabs=[...document.querySelectorAll('[role="tab"]:not([hidden])')],i=tabs.indexOf(button);let next;if(e.key==='ArrowRight'||e.key==='ArrowDown')next=tabs[(i+1)%tabs.length];if(e.key==='ArrowLeft'||e.key==='ArrowUp')next=tabs[(i+tabs.length-1)%tabs.length];if(e.key==='Home')next=tabs[0];if(e.key==='End')next=tabs[tabs.length-1];if(next){e.preventDefault();next.click();next.focus()}});
-const applyMeasured=node('button','Apply measured Gaming candidate');applyMeasured.id='gpu-apply-measured';applyMeasured.disabled=true;$('tune-result').after(applyMeasured);
-applyMeasured.onclick=()=>{const c=gpuState.controller||{},p=gpuState.sample||{};if(c.state!=='CANDIDATE_MEASURED'||c.profile!=='Gaming'||c.uuid!==p.uuid||c.driver!==p.driver)return;if(confirm(`Apply measured +${c.selected_core_offset_mhz} MHz Gaming candidate? This passed only a short synthetic fixture, not game or scientific stability qualification.`))gpuCommand({action:'apply',settings:c.settings,acknowledge_risk:$('gpu-risk').checked})};
+const applyMeasured=node('button','Apply measured Gaming candidate');applyMeasured.id='gpu-apply-measured';applyMeasured.hidden=true;applyMeasured.disabled=true;$('tune-result').after(applyMeasured);
+applyMeasured.onclick=()=>{
+ const c=gpuState.controller||{},p=gpuState.sample;
+ if(!measuredAllowed(c,p)||!$('gpu-risk').checked||applyMeasured.disabled)return;
+ const candidate=c.profile==='AI Work'?`${c.settings.power_limit_w} W at stock clocks`:`+${c.selected_core_offset_mhz} MHz core`;
+ if(confirm(`Apply the measured ${c.profile} candidate of ${candidate}? Only synthetic performance was tested.`))
+  gpuCommand({action:'apply',settings:c.settings,acknowledge_risk:true});
+};
 
 /* ==========================================================================
    R11 BRAINSLAYER OS // WIN11 SIDEBAR, 3D ARC GAUGES, 2.5D CYBER-RIG & RGB

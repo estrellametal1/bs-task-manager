@@ -880,6 +880,49 @@ fn json_escape(s: &str) -> String {
     out
 }
 
+// "Free" can describe capacity. Require a command, never classifier
+// confidence alone, before permitting a working-set trim.
+fn explicit_trim(tokens: &[String]) -> bool {
+    let words: Vec<_> = tokens.iter().map(|s| s.trim_end_matches('.')).collect();
+    let mut cmd = words.as_slice();
+    if let ["can" | "could" | "would" | "will", "you", rest @ ..] = cmd {
+        cmd = rest;
+    }
+    if let ["please", rest @ ..] = cmd {
+        cmd = rest;
+    }
+    let [verb, rest @ ..] = cmd else { return false };
+    if !matches!(*verb, "trim" | "clean" | "reclaim" | "purge" | "flush" | "optimize" | "reduce" | "free") {
+        return false;
+    }
+    // Bare "free memory" / "free RAM?" are ambiguous. "Free up RAM",
+    // "free memory now" and explicit polite requests remain commands.
+    if *verb == "free" && !rest.contains(&"up") && !rest.contains(&"now")
+        && !words.contains(&"please") && !words.contains(&"you") {
+        return false;
+    }
+    let mut rest = rest;
+    while let ["up" | "the" | "my" | "some" | "all" | "idle" | "background" | "app" | "system", tail @ ..] = rest {
+        rest = tail;
+    }
+    match rest {
+        ["ram" | "memory", "usage", tail @ ..] if *verb == "reduce" =>
+            tail.iter().all(|w| matches!(*w, "please" | "now")),
+        ["ram" | "memory", tail @ ..] | ["working", "set" | "sets", tail @ ..] =>
+            tail.iter().all(|w| matches!(*w, "please" | "now")),
+        _ => false,
+    }
+}
+
+fn memory_question(tokens: &[String]) -> bool {
+    let has = |list: &[&str]| tokens.iter().any(|t| list.contains(&t.trim_end_matches('.')));
+    has(&["ram", "memory", "vram"])
+        && !has(&["alert", "notify", "slots", "lighting", "leaks", "leak", "sort", "processes"])
+        && (has(&["free", "available", "remaining", "left", "much", "usage", "used", "capacity",
+                  "total", "state", "status", "headroom", "percent", "percentage"])
+            || tokens.len() == 1)
+}
+
 fn route_command(engine: &MappedEngine, raw_input: &str) -> String {
     let t0 = Instant::now();
     // Strip optional wake words cleanly ("ancilla", "deus", "hey deus", "brain slayer", "computer")
@@ -1103,7 +1146,14 @@ fn route_command(engine: &MappedEngine, raw_input: &str) -> String {
     }) || clean_query.contains("safe to kill")
         || clean_query.contains("safe to terminate");
 
-    if clean_tokens.iter().any(|t| matches!(t.as_str(), "explorer" | "explorer.exe" | "taskbar"))
+    let trim_requested = explicit_trim(clean_tokens);
+    let memory_status = !trim_requested && memory_question(clean_tokens);
+    if memory_status {
+        // Reuse the read-only diagnostics path during slot extraction.
+        // The derived intent below keeps the 29-class model compatible.
+        intent_idx = 6;
+        conf = 1.0;
+    } else if clean_tokens.iter().any(|t| matches!(t.as_str(), "explorer" | "explorer.exe" | "taskbar"))
         && clean_tokens
             .iter()
             .any(|t| matches!(t.as_str(), "restart" | "reload" | "reset" | "fix" | "bounce"))
@@ -1134,9 +1184,7 @@ fn route_command(engine: &MappedEngine, raw_input: &str) -> String {
     } else if has_frozen_kw && has_scan_kw && !has_kill_kw {
         intent_idx = 1;
         conf = conf.max(0.93);
-    } else if clean_tokens.iter().any(|t| matches!(t.as_str(), "clean" | "free" | "trim" | "reclaim" | "purge" | "flush" | "optimize"))
-        && clean_tokens.iter().any(|t| matches!(t.as_str(), "ram" | "memory" | "working"))
-    {
+    } else if trim_requested {
         intent_idx = 3;
         conf = conf.max(0.95);
     } else if clean_tokens.iter().any(|t| matches!(t.as_str(), "alert" | "notify"))
@@ -1234,7 +1282,11 @@ fn route_command(engine: &MappedEngine, raw_input: &str) -> String {
         }
     }
 
-    let intent = INTENTS[intent_idx];
+    let intent = match INTENTS[intent_idx] {
+        "diagnose_pc" if memory_status => "memory_status",
+        "trim_memory" if !trim_requested => "unknown",
+        other => other,
+    };
     if intent == "unknown" {
         let us = t0.elapsed().as_micros();
         return format!(
@@ -1613,4 +1665,39 @@ fn main() {
     }
     eprintln!("Usage: deus_ancilla --train <model.deus> | --infer <model.deus> <text> | --serve <model.deus>");
     std::process::exit(2);
+}
+
+#[cfg(test)]
+mod memory_tests {
+    use super::*;
+
+    #[test]
+    fn capacity_words_do_not_authorize_actions() {
+        for text in ["how much memory is free", "RAM usage", "free RAM?", "free memory",
+                     "what is my memory state", "how much GPU memory is free", "VRAM available"] {
+            let tokens = tokenize_words(text);
+            assert!(!explicit_trim(&tokens), "{text}");
+            assert!(memory_question(&tokens), "{text}");
+        }
+        for text in ["is trim memory safe", "how can I clean RAM", "do not trim memory",
+                     "optimize graphics", "free the working day", "trim GPU memory"] {
+            assert!(!explicit_trim(&tokenize_words(text)), "{text}");
+        }
+    }
+
+    #[test]
+    fn cleanup_corpus_stays_explicit() {
+        for (id, text) in training_corpus() {
+            if id == 3 {
+                assert!(explicit_trim(&tokenize_words(text)), "{text}");
+            }
+        }
+        for text in ["please trim memory", "free up some RAM", "could you please clean RAM?"] {
+            assert!(explicit_trim(&tokenize_words(text)), "{text}");
+        }
+        for text in ["show memory slots", "check for memory leaks", "sort processes by memory",
+                     "alert me when memory usage exceeds 90", "what is eating my ram"] {
+            assert!(!memory_question(&tokenize_words(text)), "{text}");
+        }
+    }
 }
