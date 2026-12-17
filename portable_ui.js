@@ -5,6 +5,12 @@
 (() => {
  'use strict';
  document.title='BS Task Manager';
+ // The portable build can inspect cooling but has no hardware write controller.
+ const fanDetails=document.getElementById('perf-go-link');
+ if(fanDetails){
+  fanDetails.title='View cooling and sensor readings';
+  fanDetails.onclick=()=>document.getElementById('perf-rig-toggle').click();
+ }
  // Performance, Work & Agents and AI Evidence use the shared local views.
  // Settings keeps its Color Theme controls; only the owner-specific policy
  // block is replaced with portable-safe copy.
@@ -21,7 +27,7 @@
   ]){const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=value;if(label==='CPU thermals')dd.id='suite-sensor-state';body.append(dt,dd)}}}
   const box=document.createElement('section');box.className='panel';
   const label=document.createElement('h3');label.textContent='Portable application';
-  const value=document.createElement('p');value.className='note';value.textContent='BS Task Manager 0.12.3 · Windows x64 · local loopback server';
+  const value=document.createElement('p');value.className='note';value.textContent='BS Task Manager 0.12.4 · Windows x64 · local loopback server';
   const stop=document.createElement('button');stop.type='button';stop.classList.add('ancilla-only');stop.textContent='Exit this Task Manager';
   stop.onclick=async()=>{stop.disabled=true;try{
    const response=await fetch('/api/health',{cache:'no-store'});const health=await response.json();

@@ -93,20 +93,51 @@ def run():
             }""")
             assert all(result), (width, result)
         page.locator("#tab-performance").click()
-        page.evaluate("""()=>drawDiskHistory({disk_io:[{key:'PhysicalDrive0',volumes:['C:']}]},true)""")
+        disks = [{"key":f"PhysicalDrive{i}", "volumes":[f"{letter}:"], "read_bps":65536, "write_bps":1024}
+                 for i, letter in enumerate("CDEF")]
+        draw = "(disks)=>drawDiskHistory({disk_io:disks,history:[]},true)"
+        page.evaluate(draw, disks)
+        page.evaluate("document.body.classList.remove('nav-collapsed')")
+        assert page.locator(".perf-charts > .disk-group").count() == 1
+        assert page.locator("#disk-traces canvas:visible").count() == 4
+        for width, height in [(1920,1080),(1366,768),(1280,720),(931,973),(960,720),(800,720),(760,720)]:
+            page.set_viewport_size(dict(width=width,height=height))
+            page.wait_for_timeout(220)
+            result = page.evaluate("""()=>{
+                const page=document.getElementById("performance-page"),box=page.getBoundingClientRect();
+                const charts=[...page.querySelectorAll(".perf-charts canvas")].map(e=>e.getBoundingClientRect());
+                return [page.scrollWidth<=page.clientWidth+1,page.scrollHeight<=page.clientHeight+1,
+                        charts.length===8,charts.every(c=>c.width>90&&c.height>=50&&c.bottom<=box.bottom+1)]
+            }""")
+            assert all(result), (width, height, result)
         page.locator("#perf-customize").click()
-        page.locator('[data-key="disk:PhysicalDrive0"] [data-step="-1"]').click()
+        page.locator('[data-key="disks"] [data-step="-1"]').click()
+        page.locator('[data-key="disk:PhysicalDrive1"] [data-step="-1"]').click()
+        page.locator('[data-key="disk:PhysicalDrive2"] input').uncheck()
         page.locator('[data-key="ram"] input').uncheck()
         page.locator('[data-op="save"]').click()
         page.reload()
-        page.evaluate("""()=>drawDiskHistory({disk_io:[{key:'PhysicalDrive0'}]},true)""")
+        page.evaluate(draw, disks)
         assert page.locator("#perf-ram-chart").is_hidden()
         assert page.locator(".perf-charts > section").evaluate_all(
-            "els=>els.map(e=>e.dataset.chartKey)") == ["cpu","gpu","ram","disk:PhysicalDrive0","network"]
+            "els=>els.map(e=>e.dataset.chartKey)") == ["cpu","gpu","ram","disks","network"]
+        assert page.locator("#disk-traces > section:visible").evaluate_all(
+            "els=>els.map(e=>e.dataset.chartKey)") == ["disk:PhysicalDrive1","disk:PhysicalDrive0","disk:PhysicalDrive3"]
         page.locator("#perf-customize").click()
         page.locator('[data-op="reset"]').click()
         page.locator('[data-op="save"]').click()
         assert page.locator("#perf-ram-chart").is_visible()
+        assert page.locator("#disk-traces canvas:visible").count() == 4
+        page.evaluate(draw, disks[:2])
+        assert page.locator("#disk-traces canvas:visible").count() == 2
+        page.evaluate(draw, disks)
+        assert page.locator("#disk-traces canvas:visible").count() == 4
+        page.locator("#perf-hardware").click()
+        assert page.locator("dialog[open] #perf-resources").is_visible()
+        page.keyboard.press("Escape")
+        page.locator("#perf-rig-toggle").click()
+        assert page.locator("dialog[open] #perf-lower-deck").is_visible()
+        page.keyboard.press("Escape")
         base["gpu_controller_state"] = "READY"
         page.locator("#tab-tuning").click()
         page.locator("#mode-apex").click()

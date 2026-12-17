@@ -7,7 +7,21 @@ panel('storage','Storage',heading('Storage','Blue: read · green: write · last 
 panel('network','Network',heading('Network','Aggregate interfaces · excludes no adapter by assumption')+'<div class="charts"><div class="chart"><h3>Receive / send · MiB/s</h3><canvas id="net-chart"></canvas></div><div class="panel"><h3>Interfaces</h3><div id="network-interfaces"></div></div></div>');
 panel('services','Services',heading('Services','Read-only Windows service inventory · 15-second refresh')+'<div class="toolbar"><input id="service-search" placeholder="Filter services" aria-label="Filter services"><span class="note">No start/stop/disable commands.</span></div><div class="table-wrap"><table><thead><tr><th>Service</th><th>Display name</th><th>Status</th><th>Startup</th><th>PID</th></tr></thead><tbody id="service-rows"></tbody></table></div>');
 panel('science','Tasks / Science',heading('Tasks / Science','Read-only jobs · publication ≠ private progress')+'<div class="suite-summary" id="science-summary"></div><div class="science-grid"><aside class="panel science-list"><h3>Scientific work</h3><div id="science-jobs" aria-label="Scientific jobs"></div><p class="note">Registered jobs only. This monitor never launches, pauses or restarts science.</p></aside><section class="panel science-detail"><div class="row"><h3 id="science-title"></h3><span id="science-state" class="badge"></span></div><p id="science-stage" class="note"></p><div id="science-progress" class="science-progress"></div><dl id="science-facts"></dl><div id="science-warning" class="science-warning" role="status"></div><h3 id="science-workers-heading">Worker results</h3><div id="science-workers" class="science-workers"></div><p id="science-note" class="note"></p></section></div>');
-panel('tuning','Tuning & Controls','<div class="page-heading"><div class="heading-title-cluster"><h2>Tuner &amp; Fans</h2><span class="legend" id="tuner-scope">Local controls</span></div><div class="bs-tuning-bench-wrap"><button id="deus-bench-toggle" class="bench-btn" type="button" aria-pressed="false" title="Zero-Overhead Bench Mode: freezes decorative 3D motion, neon pulses, and unloads Ancilla during GPU tuning or benchmarks">0-FX BENCH</button></div></div>'+`<section class="panel mode-board" id="mode-board" aria-labelledby="mode-title">
+panel('tuning','Tuning & Controls','<div class="page-heading"><div class="heading-title-cluster"><h2>Tuner &amp; Fans</h2><span class="legend" id="tuner-scope">Local controls</span></div><div class="bs-tuning-bench-wrap"><button id="deus-bench-toggle" class="bench-btn" type="button" aria-pressed="false" title="Zero-Overhead Bench Mode: freezes decorative 3D motion, neon pulses, and unloads Ancilla during GPU tuning or benchmarks">0-FX BENCH</button></div></div>'+`<section id="gpu-cooling" class="panel" tabindex="-1" aria-labelledby="gpu-cooling-title">
+ <div class="row">
+  <h3 id="gpu-cooling-title">GPU fans</h3>
+  <span id="gpu-cooling-mode" role="status">Reading fan policy…</span>
+  <div class="button-row">
+   <button type="button" id="fan-enable" hidden>Enable controller</button>
+   <button type="button" id="fan-go" class="primary" disabled>GO · 100%</button>
+   <button type="button" id="fan-auto" disabled>Firmware Auto</button>
+  </div>
+ </div>
+ <div id="gpu-cooling-now"></div>
+ <div id="gpu-cooling-status" class="note"></div>
+ <div class="note">GO holds all GPU fans at 100% through AI Work and overclocking. Auto, Stock reset, controller exit or a safety stop ends GO. Fan buttons leave clocks and power alone.</div>
+</section>
+<section class="panel mode-board" id="mode-board" aria-labelledby="mode-title">
  <div class="row"><h3 id="mode-title">Tuning &amp; Overclocking Options</h3><span id="mode-state" class="legend">Checking controls…</span></div>
  <div class="mode-picker">
   <button id="mode-normal" type="button" disabled><strong>Normal</strong><small>Everyday use · Windows manages the CPU</small></button>
@@ -25,7 +39,7 @@ panel('tuning','Tuning & Controls','<div class="page-heading"><div class="headin
   </div>
  </details>
 </section>
-<div class="tuner-grid"><section class="panel" id="gpu-manual"><h3>Manual GPU control</h3><p id="gpu-control-device" class="note">Reading NVIDIA capabilities…</p><div class="button-row"><button id="gpu-enable" class="primary">Enable controller</button><button id="gpu-reset" class="danger" disabled>Restore Stock + Auto fans</button></div><div class="fields"><label for="core-offset">Core offset · MHz</label><input id="core-offset" type="number" min="-250" max="150" step="1" value="0"><label for="memory-offset">Memory offset · MHz</label><input id="memory-offset" type="number" min="-500" max="500" step="25" value="0"><label for="power-limit">Power budget · W (≤ factory)</label><input id="power-limit" type="number" min="150" max="450" value="450"><label for="gpu-fan-mode">GPU fans</label><select id="gpu-fan-mode"><option value="automatic">Firmware automatic</option><option value="manual">Fixed manual duty</option></select><label for="gpu-fan-duty">Manual duty · % (50–100)</label><input id="gpu-fan-duty" type="number" min="50" max="100" value="70" disabled></div><label class="note"><input id="gpu-risk" type="checkbox"> I accept the risk of instability and data loss. Save work first. Manual power is limited to factory. Apex OC requires separate consent.</label><div class="button-row"><button id="gpu-apply" class="primary" disabled>Apply + verify readback</button></div><div id="gpu-settings-readback" class="note"></div><div id="gpu-controller-state" class="control-state" role="status"></div><p class="tune-note">Manual fans have a 15-minute lease. Helper restores firmware auto at 80 °C or dashboard exit. A host/driver crash can defeat this software guard; it is not hardware fail-safe protection.</p></section><section class="panel" id="gpu-profiles"><h3>Profiles &amp; Automatic Tuner</h3>
+<div class="tuner-grid"><section class="panel" id="gpu-manual"><h3>Manual GPU control</h3><p id="gpu-control-device" class="note">Reading NVIDIA capabilities…</p><div class="button-row"><button id="gpu-enable" class="primary">Enable controller</button><button id="gpu-reset" class="danger" disabled>Restore Stock + Auto fans</button></div><div class="fields"><label for="core-offset">Core offset · MHz</label><input id="core-offset" type="number" min="-250" max="150" step="1" value="0"><label for="memory-offset">Memory offset · MHz</label><input id="memory-offset" type="number" min="-500" max="500" step="25" value="0"><label for="power-limit">Power budget · W (≤ factory)</label><input id="power-limit" type="number" min="150" max="450" value="450"><label for="gpu-fan-mode">Fan setting on apply</label><select id="gpu-fan-mode"><option value="go" disabled hidden>GO · 100% active</option><option value="automatic">Firmware automatic</option><option value="manual">Fixed manual duty</option></select><label for="gpu-fan-duty">Manual duty · % (50–100)</label><input id="gpu-fan-duty" type="number" min="50" max="100" value="70" disabled></div><label class="note"><input id="gpu-risk" type="checkbox"> I accept the risk of instability and data loss. Save work first. Manual power is limited to factory. Apex OC requires separate consent.</label><div class="button-row"><button id="gpu-apply" class="primary" disabled>Apply + verify readback</button></div><div id="gpu-settings-readback" class="note"></div><div id="gpu-controller-state" class="control-state" role="status"></div><p class="tune-note">Fixed manual duty expires after 15 minutes. GO has no timer. Helper restores firmware auto at 80 °C or dashboard exit. A host/driver crash can defeat this software guard; it is not hardware fail-safe protection.</p></section><section class="panel" id="gpu-profiles"><h3>Profiles &amp; Automatic Tuner</h3>
 <div id="ancilla-profiles" class="ancilla-only">
  <p class="note" id="profile-mode">Reading Ancilla status…</p>
  <div class="ancilla-profile-row">
@@ -389,9 +403,9 @@ function r7ProviderHealth(d){
  for(const r of rows){const tr=node('tr','');tr.append(node('td',r.label),node('td',r.state,r.state==='READY'?'good':'note'),node('td',r.source),node('td',r8VersionLabel(r)),node('td',r.sampled_at||'No sample'),node('td',r.reason||'—'));body.append(tr)}
 }
 function initR7(){
- const perf=$('performance-page').querySelector('.page-heading'),link=node('button','Sensor alerts');link.type='button';link.onclick=()=>selectPage('settings');
+ const link=node('button','Sensor alerts');link.type='button';link.onclick=()=>selectPage('settings');
  const status=node('span','No thresholds configured','note');status.id='r7-alert-summary';status.setAttribute('role','status');
- const block=node('div','','r7-alert-chip');block.append(status,link);perf.append(block);
+ const block=node('div','','r7-alert-chip');block.append(status,link);$('perf-go-link').before(block);
  const page=$('settings-page'),p=node('section','','panel r7-settings-panel');
  p.innerHTML='<h3>Sensor alerts</h3><p id="r7-alert-note" class="note"></p><form id="r7-alert-form" class="r7-alert-form"><label>Sensor<select id="r7-alert-sensor" required><option value="">Waiting for valid readings</option></select></label><label>Condition<select id="r7-alert-direction"><option value="above">At or above</option><option value="below">At or below</option></select></label><label>Threshold<input id="r7-alert-threshold" type="number" step="any" required></label><button type="submit">Save alert</button></form><p id="r7-alert-message" role="status" class="note"></p><div id="r7-alert-rules"></div>';
  page.append(p);$('r7-alert-form').onsubmit=e=>{
@@ -1192,13 +1206,50 @@ function initR10CpuGraphs(){
  $('perf-cpu-pane').closest('.perf-charts')?.classList.add('r10-cpu-charts');
 }
 
+function performanceDialog(button,title,content){
+ const box=node('dialog','','perf-details'),bar=node('div','','row'),close=node('button','Close');
+ box.setAttribute('aria-label',title);
+ button.setAttribute('aria-haspopup','dialog');
+ bar.append(node('h2',title),close);box.append(bar,content);document.body.append(box);
+ close.onclick=()=>box.close();
+ box.addEventListener('click',e=>{if(e.target.closest('[data-detail],[data-rig-jump]'))box.close()});
+ button.onclick=()=>{box.showModal();box.scrollTop=0;if(latest)scheduleRender(latest)};
+ return box;
+}
+
 function initChartLayout(){
+ const rail=$('perf-resources'),hardware=node('button','Hardware');
+ hardware.id='perf-hardware';$('perf-spec-open').before(hardware);
+ rail.open=true;
+ performanceDialog(hardware,'Hardware & details',rail);
+ const strip=node('div','','perf-strip'),fans=node('button','GPU fans');
+ fans.id='perf-go-link';fans.onclick=()=>{
+  selectPage('tuning');
+  const target=$('gpu-cooling')||$('gpu-manual');
+  target?.scrollIntoView({block:'start'});target?.focus({preventScroll:true});
+ };
+ strip.append($('perf-health'),fans);document.querySelector('.perf-main').append(strip);
  const key='bs.performance.layout.v1',grid=$('perf-cpu-pane').closest('.perf-charts');
  const standard=['cpu','gpu','ram','network'];
  for(const id of standard)$('perf-'+id+'-chart').closest('.chart').dataset.chartKey=id;
- const stored=deusLoadJson(key,{});
- const safeKeys=values=>Array.isArray(values)?[...new Set(values.filter(v=>typeof v==='string'&&(standard.includes(v)||/^disk:PhysicalDrive\d+$/i.test(v))))]:[];
+ const legend=$('perf-cpu-pane').querySelector('.r10-cpu-legend');
+ for(const [i,text] of ['Activity','Kernel time'].entries())legend.children[i].lastChild.textContent=text;
+ const group=node('section','','chart disk-group'),header=node('div','','row');
+ const drives=node('div','','disk-traces'),storage=node('button','Storage details');
+ drives.id='disk-traces';group.dataset.chartKey='disks';group.id='perf-disk-group';
+ storage.onclick=()=>selectPage('storage');
+ const diskTitle=node('h3','Disk activity');
+ diskTitle.id='disk-group-title';group.setAttribute('aria-labelledby',diskTitle.id);
+ const sub=node('span','','legend');
+ sub.append(node('span','Read','perf-read'),node('span','Write','perf-write'),node('span','60 s · per drive'));
+ header.append(diskTitle,sub,storage);
+ group.append(header,drives);grid.append(group);
+ const stored=deusLoadJson(key,{})||{};
+ const safeKeys=values=>Array.isArray(values)?[...new Set(values.filter(v=>typeof v==='string'&&(standard.includes(v)||v==='disks'||/^disk:PhysicalDrive\d+$/i.test(v))))]:[];
  let order=safeKeys(stored.order),hidden=new Set(safeKeys(stored.hidden));
+ // Migrate v1 layouts. Place the group at the first drive, keeping drive order and visibility.
+ const isDrive=id=>id.startsWith('disk:');
+ if(!order.includes('disks')&&order.some(isDrive))order.splice(order.findIndex(isDrive),0,'disks');
  const trigger=node('button','Customize','primary');
  trigger.id='perf-customize';trigger.type='button';trigger.setAttribute('aria-haspopup','dialog');
  $('perf-rig-toggle').before(trigger);
@@ -1213,35 +1264,49 @@ function initChartLayout(){
  const list=dialog.querySelector('.chart-options');
  const empty=node('div','All charts are hidden. Choose Customize to add charts.','panel note');
  empty.hidden=true;grid.after(empty);
- const cards=()=>new Map(Array.from(grid.children,el=>[el.dataset.chartKey,el]));
- const defaults=map=>[...map.keys()].sort((a,b)=>{
+ function arranged(parent,reset=false){
+  const map=new Map(Array.from(parent.children,el=>[el.dataset.chartKey,el]));
   const rank=id=>standard.includes(id)?standard.indexOf(id):standard.length;
-  return rank(a)-rank(b)||a.localeCompare(b,undefined,{numeric:true});
- });
+  const defaults=[...map.keys()].sort((a,b)=>rank(a)-rank(b)||a.localeCompare(b,undefined,{numeric:true}));
+  const keys=reset?defaults:[...new Set([...order,...defaults])].filter(k=>map.has(k));
+  return keys.map(k=>map.get(k));
+ }
  function sync(){
-  const map=cards();
-  const keys=[...new Set([...order,...defaults(map)])].filter(k=>map.has(k));
-  for(const [i,k] of keys.entries()){
-   const el=map.get(k);
-   el.hidden=hidden.has(k);
-   if(grid.children[i]!==el)grid.insertBefore(el,grid.children[i]);
+  for(const parent of [drives,grid]){
+   for(const [i,el] of arranged(parent).entries()){
+    el.hidden=hidden.has(el.dataset.chartKey);
+    if(el===group)el.hidden||=!drives.querySelector(':scope > :not([hidden])');
+    if(parent.children[i]!==el)parent.insertBefore(el,parent.children[i]);
+   }
   }
-  grid.hidden=!keys.some(k=>!hidden.has(k));empty.hidden=!grid.hidden;
+  const shown=[...grid.children].filter(el=>!el.hidden);
+  grid.hidden=!shown.length;empty.hidden=!grid.hidden;
+  // A full-width disk row splits the layout into independently paired rows.
+  let odd=null;
+  for(const el of [...shown,null]){
+   if(!el||el===group){odd?.classList.add('wide-chart');odd=null;continue}
+   el.classList.remove('wide-chart');
+   odd=odd?null:el;
+  }
   grid.classList.toggle('r10-logical-view',!hidden.has('cpu')&&$('perf-cpu-view').value==='logical');
  }
  window.syncPerformanceLayout=sync;
  sync();
- function updateButtons(){
-  for(const row of list.children){
+ function updateButtons(container){
+  for(const row of container.children){
    row.querySelector('[data-step="-1"]').disabled=!row.previousElementSibling;
    row.querySelector('[data-step="1"]').disabled=!row.nextElementSibling;
   }
  }
  function populate(reset){
-  const map=cards();
   list.replaceChildren();
-  for(const id of reset?defaults(map):map.keys()){
-   const card=map.get(id),name=card.querySelector('h3').textContent;
+  for(const parent of [grid,drives]){
+   if(parent===drives&&!drives.children.length)continue;
+   const container=node('div','','layout-list');
+   if(parent===drives)list.append(node('h3','Drives in Disk activity'));
+   list.append(container);
+   for(const card of arranged(parent,reset)){
+   const id=card.dataset.chartKey,name=card.querySelector('h3').textContent;
    const row=node('div','','chart-option'),label=node('label',''),check=document.createElement('input');
    row.dataset.key=id;
    check.type='checkbox';check.checked=reset||!hidden.has(id);
@@ -1253,24 +1318,28 @@ function initChartLayout(){
     move.onclick=()=>{
      const sibling=step<0?row.previousElementSibling:row.nextElementSibling;
      if(!sibling)return;
-     if(step<0)list.insertBefore(row,sibling);else list.insertBefore(sibling,row);
-     updateButtons();
+     if(step<0)container.insertBefore(row,sibling);else container.insertBefore(sibling,row);
+     updateButtons(container);
      (move.disabled?check:move).focus();
      row.scrollIntoView({block:'nearest'});
     };
     row.append(move);
    }
-   list.append(row);
+   container.append(row);
+   }
+   updateButtons(container);
   }
-  updateButtons();
  }
  trigger.onclick=()=>{populate(false);dialog.showModal();list.scrollTop=0};
  dialog.querySelector('[data-op="cancel"]').onclick=()=>dialog.close();
  dialog.querySelector('[data-op="reset"]').onclick=()=>populate(true);
  dialog.querySelector('[data-op="save"]').onclick=()=>{
-  const rows=[...list.children];
-  order=rows.map(row=>row.dataset.key);
-  hidden=new Set(rows.filter(row=>!row.querySelector('input').checked).map(row=>row.dataset.key));
+  const rows=[...list.querySelectorAll('.chart-option')];
+  const keys=rows.map(row=>row.dataset.key);
+  order=[...keys,...order.filter(k=>isDrive(k)&&!keys.includes(k))];
+  for(const row of rows){
+   if(row.querySelector('input').checked)hidden.delete(row.dataset.key);else hidden.add(row.dataset.key);
+  }
   try{localStorage.setItem(key,JSON.stringify({order,hidden:[...hidden]}))}
   catch{trigger.textContent='Customize (session only)'}
   dialog.close();sync();
@@ -1332,7 +1401,7 @@ function drawDiskHistory(system,fresh){
    if(typeof disk?.key==='string'&&/^PhysicalDrive\d+$/i.test(disk.key))active.set(disk.key,disk);
   }
  }
- const grid=$('perf-gpu-chart').closest('.perf-charts');
+ const grid=$('disk-traces');
  let changed=false;
  // A stale sampler cannot establish that a disk has been removed.
  if(fresh&&Array.isArray(system.disk_io)){
@@ -1343,7 +1412,7 @@ function drawDiskHistory(system,fresh){
  }
  for(const [key,disk] of active){
   if(!perfDiskPanes.has(key)){
-   const pane=node('section','','chart perf-history perf-disk-history'),head=node('div','','row');
+   const pane=node('section','','perf-disk-history'),head=node('div','','row');
    const title=node('h3',''),legend=node('span','','legend'),canvas=node('canvas','');
    const id='perf-disk-'+key;
    pane.dataset.chartKey='disk:'+key;
@@ -1366,7 +1435,7 @@ function drawDiskHistory(system,fresh){
  }):[];
  const series=[['read',cssVar('--c-cpu','#58d5ff')],['write',cssVar('--c-ram','#ffaa33')]];
  for(const [key,{pane,legend,canvas}] of perfDiskPanes){
-  if(pane.hidden)continue;
+  if(pane.hidden||$('perf-disk-group').hidden)continue;
   const disk=active.get(key);
   const valid=v=>perfNumber(v)&&v>=0;
   const samples=disk?history.map(p=>({at:p.at,read:p.disks?.[key]?.read_bps,write:p.disks?.[key]?.write_bps})):[];
@@ -1376,8 +1445,8 @@ function drawDiskHistory(system,fresh){
   const label=v=>valid(v)?value(v).toLocaleString(undefined,{maximumFractionDigits:2}):'—';
   if(!disk)legend.textContent='Telemetry unavailable';
   else if(!valid(disk.read_bps)&&!valid(disk.write_bps))legend.textContent='Waiting for disk counters';
-  else legend.replaceChildren(node('span','Read '+label(disk.read_bps),'perf-read'),
-   node('span','Write '+label(disk.write_bps),'perf-write'),node('span',unit+' · 60 s'));
+  else legend.replaceChildren(node('span','R '+label(disk.read_bps),'perf-read'),
+   node('span','W '+label(disk.write_bps),'perf-write'),node('span',unit));
   const rows=samples.map(p=>({at:p.at,read:value(p.read),write:value(p.write)}));
   chart(canvas.id,rows,series,Math.max(4,4*Math.ceil(peak/scale/4)));
  }
@@ -1392,7 +1461,8 @@ function drawPerformance(d){
  perfText('perf-health',host?'Host '+perfAge(h)+' · '+(gpu?'GPU '+perfAge(g):'GPU unavailable')+' · '+(cpu?'CPU sensors '+perfAge(c):'CPU sensors unavailable'):'Host sample stale / unavailable');
  $('perf-health').className='legend '+(host?'':'bad');
  perfText('perf-cpu',perfPct(cv));perfText('perf-gpu',perfPct(gv));perfText('perf-ram',perfPct(ram));perfText('perf-vram',perfPct(vram));
- perfText('perf-cpu-info',(host?(h.logical_cpu_count??'?')+' logical · kernel '+perfPct(h.cpu_kernel_percent):'Host sample unavailable')+' · '+(sys&&perfNumber(s.cpu_frequency_mhz)?perfFmt(s.cpu_frequency_mhz,'MHz',0)+' reported clock':'clock unavailable'));
+ $('perf-cpu-info').title='Logical processors, kernel time and reported CPU clock';
+ perfText('perf-cpu-info',(host?(h.logical_cpu_count??'?')+' logical · kernel '+perfPct(h.cpu_kernel_percent):'Host sample unavailable')+' · '+(sys&&perfNumber(s.cpu_frequency_mhz)?perfFmt(s.cpu_frequency_mhz,'MHz',0).replace(' MHz','\u00a0MHz'):'clock unavailable'));
  perfText('perf-gpu-info',gpu?[g.name||'GPU',g.pstate,perfNumber(g.core_clock_mhz)?perfFmt(g.core_clock_mhz,'MHz',0):null].filter(Boolean).join(' · '):'GPU provider unavailable');
  perfText('perf-cpu-temp','Package '+perfFmt(ct,'°C'));perfText('perf-gpu-temp','Core '+perfFmt(gt,'°C'));
  perfText('perf-ram-info',host?gi(h.ram_used_bytes)+' / '+gi(h.ram_total_bytes)+' · '+(sys&&perfNumber(s.memory?.available)?gi(s.memory.available)+' available':'available memory not reported'):'Capacity unavailable / stale');
@@ -1402,7 +1472,11 @@ function drawPerformance(d){
  perfText('perf-power',perfFmt(cpu?c.package_power_w:null,'W')+' / '+perfFmt(gpu?g.power_w:null,'W'));
  perfText('perf-cpu-source',cpu?(c.source||'CPU provider')+' · '+perfAge(c):c.reason||'CPU provider unavailable or stale');
  perfText('perf-gpu-source',gpu?(g.source||'GPU provider')+' · '+perfAge(g):g.reason||'GPU provider unavailable or stale');
- const fans=gpu?(g.fans?.values||[]):[],duty=fans.map(f=>'GPU '+(f.index??'?')+': '+perfFmt(f.duty,'%',0)+(perfNumber(f.target_duty)?' (target '+f.target_duty+'%)':'')+(f.policy===1?' manual':f.policy===0?' firmware':'')).join(' · ');
+ const fans=gpu?(g.fans?.values||[]):[],duty=fans.map(f=>'Fan '+(Number.isInteger(f.index)?f.index+1:'?')+' · '+perfFmt(f.duty,'%',0)+(perfNumber(f.target_duty)?' (target '+f.target_duty+'%)':'')+(f.policy===1?' manual':f.policy===0?' firmware':'')).join(' · ');
+ const fanLink=$('perf-go-link');
+ fanLink.hidden=Boolean(window.DEUS_READ_ONLY||d.phone_view_read_only);
+ const maxFans=d.gpu_control?.controller?.go_cooling&&fans.length&&fans.every(f=>f.policy===1&&f.target_duty===100);
+ fanLink.textContent=(maxFans?'GPU fans · GO · ':'GPU fans · ')+(fans.length?fans.map(f=>perfFmt(f.duty,'%',0)).join(' / '):'unavailable');
  perfText('perf-fan',duty||(gpu&&perfNumber(g.fan_percent)?'GPU fan '+g.fan_percent+'%':'GPU fan unavailable'));
  const rpm=(cpu&&Array.isArray(c.sensors)?c.sensors:[]).filter(x=>x.type==='Fan'&&perfNumber(x.value)).map(x=>String(x.name)+': '+x.value+' RPM');
  perfText('perf-fan-rpm',rpm.length?rpm.join(' · '):'Fan RPM unavailable · no inferred RPM');
@@ -1697,7 +1771,7 @@ function modeReadings(){
  $('mode-cpu').textContent=(cpu?.Name||'CPU identity unavailable')+' · '+t;
  $('mode-memory').textContent=slots.length?slots.map(m=>invBytes(m.capacity_bytes)+' at '+invRate(m,'configured_speed_raw')).join(' · '):'Configured speed unavailable';
  $('mode-gpu').textContent=p?.available&&p.power?p.power.current_w+' W set · '+p.power.default_w+' W factory · '+(p.power.limits_w?.[1]??'—')+' W driver maximum':'Live limits unavailable';
- $('mode-cooling').textContent=p?.fans?.values?.length?'GPU fan commands · '+p.fans.values.map(f=>f.duty+'% '+(f.policy===1?'manual':'auto')).join(' / '):'Fan data unavailable';
+ $('mode-cooling').textContent=p?.fans?.values?.length?'GPU fan readback · '+p.fans.values.map(f=>f.duty+'% '+(f.policy===1?'manual':'auto')).join(' / '):'Fan data unavailable';
 }
 const workloadNotes={
  'Apex':'FP16 prompt processing and decoding. Pair higher core clocks with higher power limits. Three rounds, zero memory offset, GPU fans at 100% during testing. No changes to CPU or RAM clocks.',
@@ -1705,6 +1779,45 @@ const workloadNotes={
  'Math & Science':'FP64 double-precision calculations. Test factory clocks and +15, +30 and +45 MHz. Results are advisory. Keep production calculations at stock.',
  'AI Work':'Sustained FP16 prompt processing and decoding. Compare 100%, 95%, 90% and 85% of factory power at stock clocks. Recommend a lower limit only if measured draw falls and both phases stay within the timing limits.'
 };
+function goActive(p=gpuState.sample){
+ const values=p?.fans?.values;
+ return gpuState.controller?.go_cooling===true&&values?.length>0&&
+  values.every(f=>f.policy===1&&(f.target_duty??f.duty)===100);
+}
+function showCooling(available,ready){
+ const c=gpuState.controller||{},p=gpuState.sample,fans=p?.fans?.values||[];
+ const go=goActive(),auto=fans.length>0&&fans.every(f=>f.policy===0);
+ const connected=Boolean(gpuToken&&p?.available&&fans.length);
+ const supported=typeof c.go_cooling==='boolean';
+ const busy=gpuPending||['PREPARED','TUNING'].includes(c.state);
+ const enabled=available&&connected&&supported&&!busy&&!gpuState.competing_controllers?.length&&
+  (ready||c.state==='FAILED');
+ const full=p?.fans?.limits_percent?.[1]>=100;
+ $('fan-go').disabled=!enabled||go||!full||!(p.temperature_c>0&&p.temperature_c<80);
+ $('fan-auto').disabled=!enabled||(auto&&!c.go_cooling);
+ $('fan-enable').hidden=!gpuCanEnable.has(c.state);
+ $('fan-enable').disabled=$('gpu-enable').disabled;
+ $('fan-go').setAttribute('aria-pressed',String(connected&&go));
+ $('fan-auto').setAttribute('aria-pressed',String(connected&&auto));
+ const remaining=c.manual_lease_expires?Math.max(0,Math.ceil(c.manual_lease_expires-Date.now()/1000)):null;
+ $('gpu-cooling-mode').textContent=!connected?'Unavailable':go?'GO · 100% target · no timer':
+  auto?'Firmware Auto':remaining!==null?'Fixed duty · '+Math.floor(remaining/60)+'m '+remaining%60+'s left':
+  c.go_cooling?'Awaiting GO readback':'Manual fan control';
+ $('gpu-cooling-now').textContent=connected?[p.temperature_c+' °C',...fans.map(f=>
+  'Fan '+(f.index+1)+' · '+(Number.isFinite(f.duty)?f.duty+'%':'unavailable')+
+  (f.policy===1&&Number.isFinite(f.target_duty)&&f.duty!==f.target_duty?' → '+f.target_duty+'% target':''))].join('     '):'Waiting for live GPU readback';
+ $('gpu-cooling-status').textContent=lastGpuError||c.error||c.reason||
+  (busy?'Controller busy · awaiting readback':gpuState.competing_controllers?.length?'Blocked by '+gpuState.competing_controllers.join(', '):
+  !supported?(c.note||'Enable the updated GPU controller to use fan controls.'):
+  !full?'100% fan support unavailable':!(p.temperature_c>0&&p.temperature_c<80)?'GO requires a valid temperature below 80 °C.':'');
+ const mode=$('gpu-fan-mode');
+ if(c.go_cooling===true)mode.value='go';
+ else if(mode.value==='go')mode.value='automatic';
+ mode.disabled=c.go_cooling===true;
+}
+$('fan-enable').onclick=()=>gpuCommand({action:'enable'});
+$('fan-go').onclick=()=>gpuCommand({action:'fan_max',acknowledge_risk:true});
+$('fan-auto').onclick=()=>gpuCommand({action:'fan_auto',acknowledge_risk:true});
 function tuneBlockers(p,ai){
  if(!p?.available)return ['Waiting for GPU readback'];
  const reasons=[];
@@ -1714,7 +1827,7 @@ function tuneBlockers(p,ai){
   reasons.push('Unload resident models before testing (under 80% VRAM used and at least 2 GiB free)');
  if(!Number.isFinite(p.power?.default_w)||Math.abs(p.power.current_w-p.power.default_w)>.5||
     p.core_offset?.current!==0||p.memory_offset?.current!==0||!p.fans?.values?.length||
-    p.fans.values.some(f=>f.policy===1))reasons.push('Restore stock settings and automatic fans before testing');
+    (!goActive(p)&&p.fans.values.some(f=>f.policy!==0)))reasons.push('Testing requires stock clocks and power with automatic fans or verified GO cooling');
  return reasons;
 }
 function measuredAllowed(c,p){
@@ -1744,7 +1857,7 @@ function workloadStatus(c){
  }else if(['CANDIDATE_MEASURED','NO_CONSISTENT_GAIN'].includes(c.state)){
   progress.value=progress.max;
   const win=c.state==='CANDIDATE_MEASURED';
-  const restored=c.stock_restored?'Stock restoration verified.':'Stock restoration unverified.';
+  const restored=c.stock_restored?(c.go_cooling?'Stock clocks and power verified. GO cooling active.':'Stock restoration verified.'):'Stock restoration unverified.';
   if(c.profile==='Apex'){
    const summary=Object.entries(c.cap_results||{}).map(([watts,x])=>watts+' W · '+(Number.isFinite(x.kernel_speedup)?x.kernel_speedup.toFixed(3)+'×':'—')).join(' / ');
    result.textContent=(win?'Apex OC candidate · '+c.selected_power_w+' W · +'+c.selected_core_offset_mhz+' MHz':'Apex OC · no consistent speedup. Keep stock clocks and power.')+
@@ -1769,6 +1882,7 @@ function controls(){
  const available=Boolean(!remote&&gpuToken&&!gpuPending);
  const ready=available&&gpuReady.has(state)&&!gpuState.competing_controllers?.length, risk=$('gpu-risk').checked;
  $('gpu-enable').disabled=!available||!gpuCanEnable.has(state);
+ showCooling(available,ready);
  $('gpu-reset').disabled=!available||!!gpuState.competing_controllers?.length||(!gpuReady.has(state)&&!['RECOVERY_REQUIRED','FAILED'].includes(state));
  const profile=$('tune-profile');
  if(state==='TUNING'&&c.profile){
@@ -1823,12 +1937,12 @@ function controls(){
  window.refreshGpuLink?.();
 }
 async function gpuCommand(value){if(gpuPending||!gpuToken)return;lastGpuError='';gpuPending=true;controls();try{const r=await fetch('/api/gpu/command',{method:'POST',headers:{'Content-Type':'application/json','X-Deus-Token':gpuToken},body:JSON.stringify(value),signal:AbortSignal.timeout(10000)}),d=await r.json();if(!r.ok)throw Error(d.error||r.status);$('gpu-controller-state').textContent=`${d.state} · no success claim until driver readback`; }catch(e){lastGpuError='Command rejected: '+e.message;$('gpu-controller-state').textContent=lastGpuError;window.setTimeout(()=>gpuRefresh(),5000);return}finally{gpuPending=false;controls()}}
-async function gpuRefresh(){if(window.DEUS_READ_ONLY||latest?.phone_view_read_only){$('gpu-controller-state').textContent='Phone viewer is read-only. GPU changes require a local click.';gpuToken=null;controls();return}try{const r=await fetch('/api/gpu',{cache:'no-store',signal:AbortSignal.timeout(5000)}),d=await r.json();if(!r.ok)throw Error(d.error||r.status);gpuState=d;gpuToken=d.request_token;const p=d.sample||{},c=d.controller||{};$('gpu-control-device').textContent=p.available?`${p.name} · driver ${p.driver} · ${p.temperature_c} °C · ${p.elevated?'elevated':'dashboard unprivileged'}`:(p.error||p.reason||'GPU telemetry unavailable');$('gpu-settings-readback').textContent=p.core_offset?`Live readback: core ${p.core_offset.current} MHz offset · memory ${p.memory_offset?.current??'?'} MHz offset · power ${p.power?.current_w??'?'} W · fans ${(p.fans?.values||[]).map(f=>`${f.index}: ${f.duty}% ${f.policy===1?'manual':'firmware'}`).join(', ')}`:'Driver capabilities unavailable';$('gpu-controller-state').textContent=`Controller: ${c.state}\n${c.error||c.note||c.reason||''}${c.rollback?'\nRollback: '+c.rollback.state:''}`;workloadStatus(c);controls()}catch(e){gpuToken=null;$('gpu-controller-state').textContent=`GPU controls unavailable: ${e.message}`;controls()}}
+async function gpuRefresh(){if(window.DEUS_READ_ONLY||latest?.phone_view_read_only){$('gpu-controller-state').textContent='Phone viewer is read-only. GPU changes require a local click.';gpuToken=null;controls();return}try{const r=await fetch('/api/gpu',{cache:'no-store',signal:AbortSignal.timeout(5000)}),d=await r.json();if(!r.ok)throw Error(d.error||r.status);gpuState=d;gpuToken=d.request_token;const p=d.sample||{},c=d.controller||{};$('gpu-control-device').textContent=p.available?`${p.name} · driver ${p.driver} · ${p.temperature_c} °C · ${p.elevated?'elevated':'dashboard unprivileged'}`:(p.error||p.reason||'GPU telemetry unavailable');$('gpu-settings-readback').textContent=p.core_offset?`Live readback: core ${p.core_offset.current} MHz offset · memory ${p.memory_offset?.current??'?'} MHz offset · power ${p.power?.current_w??'?'} W · fans ${(p.fans?.values||[]).map(f=>`${f.index+1} · ${f.duty}% ${f.policy===1?'manual':'firmware'}`).join(', ')}`:'Driver capabilities unavailable';$('gpu-controller-state').textContent=`Controller: ${c.state}\n${c.error||c.note||c.reason||''}${c.rollback?'\nRollback: '+c.rollback.state:''}`;workloadStatus(c);controls()}catch(e){gpuToken=null;$('gpu-controller-state').textContent=`GPU controls unavailable: ${e.message}`;controls()}}
 $('gpu-risk').onchange=controls;$('gpu-fan-mode').onchange=controls;$('gpu-enable').onclick=()=>gpuCommand({action:'enable'});$('gpu-reset').onclick=()=>gpuCommand({action:'reset',acknowledge_risk:true});$('gpu-apply').onclick=()=>{
  const fields=['core-offset','memory-offset','power-limit'];
  if($('gpu-fan-mode').value==='manual')fields.push('gpu-fan-duty');
  for(const id of fields){const field=$(id);field.required=true;if(!field.reportValidity())return}
- const settings={core_offset_mhz:Number($('core-offset').value),memory_offset_mhz:Number($('memory-offset').value),power_limit_w:Number($('power-limit').value),fan_mode:$('gpu-fan-mode').value};if(settings.fan_mode==='manual')settings.fan_percent=Number($('gpu-fan-duty').value);gpuCommand({action:'apply',settings,acknowledge_risk:$('gpu-risk').checked})};$('tune-profile').onchange=()=>{clearApexConsent();controls()};
+ const settings={core_offset_mhz:Number($('core-offset').value),memory_offset_mhz:Number($('memory-offset').value),power_limit_w:Number($('power-limit').value),fan_mode:$('gpu-fan-mode').value==='go'?'automatic':$('gpu-fan-mode').value};if(settings.fan_mode==='manual')settings.fan_percent=Number($('gpu-fan-duty').value);gpuCommand({action:'apply',settings,acknowledge_risk:$('gpu-risk').checked})};$('tune-profile').onchange=()=>{clearApexConsent();controls()};
 $('gpu-tune').onclick=()=>{
  const profile=selectedWorkload();
  if(profile==='Apex'){
@@ -1844,7 +1958,7 @@ $('gpu-tune').onclick=()=>{
 $('gpu-cancel').onclick=()=>gpuCommand({action:'cancel'});
 for(const name of ['Stock','Developing','Math & Science','AI Work','Quiet']){const b=node('button',name==='AI Work'?'AI Work baseline':name);b.dataset.gpuPreset=name;b.disabled=true;b.onclick=()=>{
  if(name==='AI Work'&&gpuState.presets?.[name]?.power_fraction!==1){lastGpuError='AI Work requires the updated controller.';controls();return}
- if(name==='AI Work'&&!confirm('Set the AI Work baseline at stock clocks, automatic fans and factory power? For an overclock, choose AI Work → Apex OC.'))return;
+ if(name==='AI Work'&&!confirm('Set the AI Work baseline at stock clocks and factory power? Active GO cooling stays on. For an overclock, choose AI Work → Apex OC.'))return;
  gpuCommand({action:'preset',profile:name,acknowledge_risk:$('gpu-risk').checked});
 };b.onfocus=b.onmouseenter=()=>$('preset-description').textContent=gpuState.presets?.[name]?.description||'Policy preset; no measured speed claim';$('gpu-presets').append(b)}
 // Register Lighting Studio before navigation initialization so it joins the Win11 vertical rail.
@@ -1886,7 +2000,7 @@ applyMeasured.onclick=()=>{
  if(!measuredAllowed(c,p)||!$('gpu-risk').checked||applyMeasured.disabled)return;
  if(c.profile==='Apex'){
   if(!$('apex-risk').checked||!apexPlan())return;
-  if(confirm('Apply measured Apex OC at '+c.settings.power_limit_w+' W and +'+c.settings.core_offset_mhz+' MHz with automatic fans? Only synthetic FP16 work was tested.'))
+  if(confirm('Apply measured Apex OC at '+c.settings.power_limit_w+' W and +'+c.settings.core_offset_mhz+' MHz? Active GO cooling stays on. Only synthetic FP16 work was tested.'))
    gpuCommand({action:'apply',profile:'Apex',settings:c.settings,acknowledge_risk:true,acknowledge_upper_power:true});
   return;
  }
@@ -2135,17 +2249,26 @@ function initCyberRig(){
  if(preview){preview.innerHTML=buildCyberRigMarkup('studio-rig');wireRigClicks(preview)}
  const toggle=$('perf-rig-toggle'),deck=$('perf-lower-deck');
  if(toggle&&deck){
-  const applyRigOpen=()=>{
-   toggle.setAttribute('aria-pressed',String(Boolean(deusUiState.rigOpen)));
-   deck.classList.toggle('rig-collapsed',!deusUiState.rigOpen);
-  };
-  applyRigOpen();
-  toggle.onclick=()=>{
-   deusUiState.rigOpen=!deusUiState.rigOpen;
-   applyRigOpen();
-   deusSaveJson(deusUiPrefKey,deusUiState);
+  toggle.textContent='Cooling & 3D Rig';
+  toggle.title='Inspect temperatures, power, fans and the hardware diagram';
+  toggle.removeAttribute('aria-pressed');
+  const dialog=performanceDialog(toggle,'Cooling & sensors',deck);
+  // Keep sensors and the diagram on the dashboard when they fit below all five panes.
+  const room=matchMedia('(min-width:1400px) and (min-height:990px)');
+  const dock=()=>{
+   if(dialog.open)return;
+   if(room.matches)document.querySelector('.perf-strip').before(deck);
+   else dialog.append(deck);
+   deusUiState.rigOpen=room.matches;
    if(latest)scheduleRender(latest);
   };
+  toggle.onclick=()=>{
+   dialog.append(deck);deusUiState.rigOpen=true;dialog.showModal();dialog.scrollTop=0;
+   if(latest)scheduleRender(latest);
+  };
+  dialog.addEventListener('close',dock);
+  room.addEventListener('change',dock);
+  dock();
  }
 }
 
@@ -2880,7 +3003,7 @@ function injectTunerPanel(){
  const lock=$v('ancilla-gpu-lock'),hyg=$v('ancilla-hygiene'),auto=$v('ancilla-autopilot');
  const links=node('nav','','tuner-links');
  links.setAttribute('aria-label','Tuner sections');
- for(const [title,target] of [['Ancilla',panel],['Manual GPU',$v('gpu-manual')],['Profiles & Automatic Tuner',$v('gpu-profiles')],['Fans',grid.querySelector('.fan-control-panel')]]){
+ for(const [title,target] of [['GPU fans',$v('gpu-cooling')],['Ancilla',panel],['Manual GPU',$v('gpu-manual')],['Profiles & Automatic Tuner',$v('gpu-profiles')],['Motherboard fans',grid.querySelector('.fan-control-panel')]]){
   if(!target)continue;
   target.tabIndex=-1;
   const link=node('button',title);
@@ -2889,7 +3012,7 @@ function injectTunerPanel(){
   link.dataset.section=title;
   links.append(link);
  }
- $v('mode-board').before(links);
+ $v('gpu-cooling').before(links);
  const normal=$v('mode-normal');
  normal.onclick=async()=>{
   if(stanceBusy||normal.disabled||!confirm('Return to Normal? Windows will manage the CPU. Ancilla will stop Autopilot and restore the saved CPU baseline. GPU settings and fan curves are separate.'))return;
@@ -3072,7 +3195,7 @@ function refreshLink(){
   const subtitle=button.querySelector('small');
   if(subtitle)subtitle.textContent=ready&&!lock.checked?{apex:'Stock',balanced:'Developing',cryo:'Quiet'}[button.dataset.stance]:{apex:'CPU',balanced:'Adaptive',cryo:'Efficiency'}[button.dataset.stance];
  }
- for(const item of document.querySelectorAll('#gpu-manual,#gpu-workloads,.fan-control-panel,.tuner-links [data-section="Manual GPU"],.tuner-links [data-section="Fans"]'))item.hidden=portable;
+ for(const item of document.querySelectorAll('#gpu-manual,#gpu-cooling,#gpu-workloads,.fan-control-panel,.tuner-links [data-section="GPU fans"],.tuner-links [data-section="Manual GPU"],.tuner-links [data-section="Motherboard fans"]'))item.hidden=portable;
  lock.closest('label').hidden=portable;
  $v('tuning-page').classList.toggle('monitor-only',portable);
 }

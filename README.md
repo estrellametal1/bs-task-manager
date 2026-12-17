@@ -3,7 +3,7 @@
 **A zero-install, zero-cloud Windows hardware dashboard with a soul.**
 BrainSlayer OS · DNAi Task Manager Suite · EMP Software (Estrella Metal Productions)
 
-[![Portable](https://img.shields.io/badge/release-0.12.3%20portable-58d5ff)]()
+[![Portable](https://img.shields.io/badge/release-0.12.4%20portable-58d5ff)]()
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-ff5533)]()
 [![GPU VRAM](https://img.shields.io/badge/GPU%20VRAM-0%20MiB%20policy-ffd479)]()
 [![License](https://img.shields.io/badge/license-MIT-a9b5c5)](LICENSE)
@@ -26,7 +26,9 @@ on your CPU.
 - **Live hardware telemetry** — CPU (per-core + active), RAM, processes,
   disks, network, and GPU identity via NVIDIA NVML when present. Zero driver
   installs and zero scheduled helpers.
-- **Performance → Customize.** Show or hide charts, move them with **↑** and **↓**, then select **Save layout**. To restore defaults, select **Reset layout** and save. Track RAM usage, Wi-Fi traffic (or **Network · all adapters** when wireless counters are unavailable), and read/write rates for each physical drive.
+- **Compact Performance dashboard.** View CPU, GPU, RAM and Wi-Fi together. One **Disk activity** pane shows separate read and write graphs for each physical drive. If Wi-Fi counters are unavailable, the network graph covers all adapters.
+- **Performance → Customize** lets you move the entire disk pane, arrange individual drives within it, and hide or restore charts. Choose **Save layout** to keep your changes in this browser.
+- **GPU fans** opens the cooling readout. The portable build monitors available fan telemetry. Hardware fan control, GPU power changes and GPU overclocking require a separate controller and are unavailable in this build.
 - **Work & Agents** groups local AI processes and shows live inference lanes when a local Hermes sampler supplies them. **AI Evidence** keeps up to 120 activity samples in this browser. It excludes prompts and replies and cannot verify that an agent completed a task.
 - **Ancilla v2 — local PC AI & hands-free voice.** Press `Ctrl+K` or the
   🎙️ VOICE button. A bundled Rust engine (`ancilla_engine/`) routes utterances

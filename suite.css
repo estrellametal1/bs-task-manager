@@ -1395,3 +1395,137 @@ footer{white-space:normal;max-height:3.9em;overflow:auto;text-overflow:clip;over
 #tuning-page #upper-ack{border-left:3px solid var(--orange);padding:8px 10px;margin:8px 0;background:var(--panel-well)}
 #tuning-page #upper-ack .tune-note{padding:0;border:0;background:none;margin-bottom:0}
 #tuning-page :is(.mode-picker button,#mode-board,#ai-options,#upper-ack)[hidden]{display:none!important}
+
+/* Performance overview uses the available page height. Keep detail screens separate. */
+#performance-page{gap:7px}
+#performance-page .page-heading{gap:6px}
+#performance-page .page-heading button,.perf-strip button,.disk-group button{font-size:12px;padding:4px 10px}
+#performance-page .performance-grid{display:flex;flex:1 0 auto;flex-direction:column;align-items:stretch;min-height:0;gap:0}
+#performance-page .perf-main{flex:1 0 auto;padding:0;gap:7px;min-width:0}
+#performance-page .perf-metrics{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+#performance-page .perf-tile{transform:none;padding:7px 10px;gap:4px;justify-content:flex-start}
+#performance-page .tile-body{flex-wrap:nowrap;gap:3px}
+#performance-page .tile-copy{flex:1 1 auto}
+#performance-page .perf-tile .note{font-size:11px;line-height:1.3}
+#performance-page .perf-tile h3{letter-spacing:.045em}
+#performance-page .perf-tile .perf-value{font-size:clamp(20px,2vw,26px)}
+#performance-page .perf-tile .arc-gauge{width:clamp(36px,4vw,52px);height:auto}
+#performance-page .perf-charts.r10-cpu-charts:not(.r10-logical-view){
+ display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-flow:row;
+ grid-auto-rows:auto;gap:7px;min-height:0;max-height:none;flex:1 0 auto;
+}
+#performance-page .perf-charts.r10-cpu-charts>.chart,
+#performance-page .perf-charts.r10-cpu-charts>#perf-cpu-pane{
+ min-width:0;min-height:0;height:auto;gap:4px;padding:7px 10px;overflow:visible
+}
+#performance-page .perf-charts.r10-cpu-charts>.chart:not(#perf-cpu-pane){height:auto;min-height:0}
+#performance-page .perf-charts.r10-cpu-charts>.chart>canvas{
+ height:0;flex:1 1 0;min-height:78px;contain:size;margin:0
+}
+#performance-page #perf-cpu-chart{min-height:56px}
+#performance-page .perf-charts.r10-logical-view>.chart:not(#perf-cpu-pane)>canvas{min-height:108px}
+#performance-page .perf-charts :is(.wide-chart,.disk-group){grid-column:1/-1}
+#performance-page .perf-charts h3{font-size:13px;line-height:1.25}
+#performance-page .r10-cpu-view-label select{padding:2px 6px}
+#performance-page .r10-cpu-legend{gap:3px 8px}
+#performance-page .r10-cpu-footer{flex-direction:row;flex-wrap:wrap;gap:0 8px}
+#performance-page .legend,.disk-traces{font-variant-numeric:tabular-nums}
+#performance-page .disk-group>.row{justify-content:flex-start;gap:8px 15px}
+#performance-page .disk-group button{margin-left:auto;padding:2px 8px}
+.disk-group .legend{display:flex;gap:3px 8px;flex-wrap:wrap}
+.disk-traces{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,112px),1fr));gap:8px;flex:1;min-width:0}
+.disk-traces .perf-disk-history:not([hidden]){min-width:0;display:flex;flex-direction:column;gap:3px}
+.disk-traces .perf-disk-history>.row{gap:2px 8px}
+#performance-page .disk-traces h3{font-size:12px}
+#performance-page .disk-traces canvas{height:0;min-height:75px;flex:1 1 0;contain:size;margin:0}
+.perf-strip{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:space-between;order:5;flex:none}
+.perf-strip button{margin-left:auto}
+#performance-page .perf-strip #perf-health{order:0;flex:1 1 140px}
+#performance-page .perf-strip .r7-alert-chip{order:0;gap:8px}
+#performance-page .perf-strip{column-gap:14px}
+#performance-page .perf-strip .note{font-size:11px}
+#performance-page #perf-go-link{font-variant-numeric:tabular-nums}
+@container (max-width:670px){
+ #performance-page .perf-strip{column-gap:7px}
+ #performance-page .perf-strip button{font-size:11px;padding-inline:6px}
+ #performance-page .perf-strip .note{font-size:10.5px}
+}
+.perf-details{width:min(980px,95vw);max-height:90dvh;overflow:auto;padding:16px;color:var(--text);
+ background:var(--panel);border:1px solid var(--line-bright);border-radius:9px;box-shadow:0 22px 66px #000a}
+.perf-details::backdrop{background:#030913bd}
+.perf-details>.row{margin-bottom:10px}
+.perf-details .perf-resources>summary{display:none}
+.perf-details .resource-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));align-items:stretch}
+.perf-details #perf-disks{display:contents}
+.perf-details #perf-disk-state:empty{display:none}
+.perf-details .perf-resources{display:block}
+.perf-details .sensor-pod{overflow-wrap:anywhere}
+.chart-options h3{margin:12px 0 5px}
+@container (max-width:850px){
+ #performance-page .perf-tile .arc-gauge{display:none}
+ #performance-page .perf-tile h3{font-size:10.5px}
+ #performance-page .perf-charts .legend{font-size:10.5px}
+ #performance-page .perf-metrics{gap:5px}
+ #performance-page .perf-tile{padding:6px 8px}
+}
+@container (max-width:500px){
+ #performance-page .perf-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #performance-page .disk-traces{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #performance-page .perf-charts.r10-cpu-charts:not(.r10-logical-view){grid-template-columns:minmax(0,1fr);grid-auto-rows:auto}
+ #performance-page .perf-charts.r10-cpu-charts>.chart>canvas{min-height:95px}
+}
+@media(max-height:840px){
+ #performance-page .perf-tile{padding-block:5px;gap:2px}
+ #performance-page .perf-tile .perf-value{font-size:20px}
+ #performance-page .perf-tile .arc-gauge{width:36px}
+ #performance-page .perf-charts.r10-cpu-charts>.chart,#performance-page .perf-charts.r10-cpu-charts>#perf-cpu-pane{padding:5px 8px;gap:2px}
+ #performance-page .perf-charts .r10-cpu-footer #perf-cpu-definition{display:none}
+}
+
+#tuning-page #gpu-cooling{display:grid;gap:5px;border-top:2px solid var(--c-gpu)}
+#tuning-page #gpu-cooling[hidden],#tuning-page #fan-enable[hidden]{display:none!important}
+#gpu-cooling .row{justify-content:flex-start;gap:6px 15px}
+#gpu-cooling .button-row{margin:0 0 0 auto}
+#gpu-cooling [aria-pressed="true"]{opacity:1;color:var(--c-gpu);border-color:currentColor;background:var(--panel-well)}
+#gpu-cooling-mode{font-weight:600;color:var(--c-gpu)}
+#gpu-cooling-now{font-size:14px;white-space:pre-wrap;font-variant-numeric:tabular-nums}
+#gpu-cooling-status{color:var(--orange)}
+#gpu-cooling-status:empty{display:none}
+@media(max-width:900px){
+ #performance-page .page-heading button{padding:4px 6px;font-size:11px}
+ #performance-page .page-heading h2{font-size:16px}
+}
+@media(max-height:780px) and (max-width:900px){
+ #performance-page .r10-cpu-legend>span{font-size:10px}
+ #performance-page .r10-cpu-legend{gap:2px 5px}
+ #performance-page .r10-cpu-footer{font-size:9.5px}
+}
+
+@container (min-width:501px) and (max-width:680px){
+ #performance-page .perf-tile{padding:5px 6px}
+ #performance-page .perf-tile .note{font-size:10.5px;line-height:1.25}
+ #performance-page .perf-tile h3{font-size:10px;letter-spacing:.015em}
+ #performance-page .perf-thermal{font-size:11px}
+ #performance-page .r10-cpu-heading{gap:4px}
+ #performance-page .r10-cpu-legend{gap:2px 5px;font-size:10px}
+ #performance-page .r10-cpu-view-label select{width:94px}
+ #performance-page .r10-cpu-key{width:12px}
+ #performance-page .disk-traces{grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+}
+#performance-page .perf-main>.perf-lower-deck{order:4;grid-template-columns:minmax(0,2fr) minmax(0,3fr)}
+#performance-page .perf-charts.r10-cpu-charts:not(.r10-logical-view){max-height:720px}
+#performance-page .perf-charts.r10-cpu-charts:not(.r10-logical-view):has(>.chart[hidden]){max-height:none;flex:0 0 auto;grid-auto-rows:minmax(126px,auto)}
+
+@media (max-height:760px){
+ #performance-page,#performance-page .perf-main,#performance-page .perf-charts.r10-cpu-charts:not(.r10-logical-view){gap:5px}
+ #performance-page .perf-strip button{padding-block:2px}
+ #performance-page .perf-charts.r10-cpu-charts>.chart>canvas:not(#perf-cpu-chart){min-height:72px}
+ #performance-page .disk-traces canvas{min-height:70px}
+ #performance-page .page-heading{gap:4px 6px}
+ #performance-page .page-heading button{padding-block:3px}
+ #performance-page .perf-charts.r10-cpu-charts:not(.r10-logical-view):has(>.chart[hidden]){grid-auto-rows:auto}
+}
+@container (min-width:501px) and (max-width:810px){
+ #performance-page .disk-traces .perf-disk-history>.row{display:grid;gap:2px}
+ #performance-page .disk-traces .legend{font-size:10.5px;gap:1px 5px}
+}

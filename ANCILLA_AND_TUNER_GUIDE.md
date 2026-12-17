@@ -1,4 +1,4 @@
-# BS Task Manager 0.12.3 — Ancilla AI & Tuner Quick-Start Guide
+# BS Task Manager 0.12.4 — Ancilla AI & Tuner Quick-Start Guide
 
 **Zero-install, zero-cloud, 0 MiB GPU VRAM Windows hardware dashboard.**  
 BrainSlayer OS · DNAi Task Manager Suite · EMP Software (Estrella Metal Productions)
@@ -22,7 +22,11 @@ BrainSlayer OS · DNAi Task Manager Suite · EMP Software (Estrella Metal Produc
 2. Use **↑** and **↓** beside a chart to move it. Choose **Save layout** to apply the changes. The dashboard saves the layout in this browser when local storage is available.
 3. To restore all charts in the original order, choose **Reset layout**, then **Save layout**. **Cancel** discards pending changes.
 
-**RAM** tracks memory use over the last minute. **Wi-Fi** shows wireless traffic when Windows provides separate wireless counters. If the heading reads **Network · all adapters**, the totals include wired and virtual adapters too. Each **Disk** chart shows read and write rates for one physical drive. Drive letters on the same chart share that drive.
+**RAM** tracks memory use over the last minute. **Wi-Fi** shows wireless traffic when Windows provides separate wireless counters. If the heading reads **Network · all adapters**, the totals include wired and virtual adapters too. The **Disk activity** pane groups your physical drives. Each graph shows one drive’s read and write rates over 60 seconds. Multiple letters on one graph share a physical drive.
+
+In **Customize**, move **Disk activity** to place the entire pane. Under **Drives in Disk activity**, choose which drives appear and in what order. Select **Storage details** to open the full drive view.
+
+Use **Hardware** for individual device views and **Cooling & 3D Rig** for sensor readings. **GPU fans** opens the same cooling readout in this portable version. It cannot set fan speeds, overclock the GPU or raise power limits.
 
 ## Read local AI activity
 
