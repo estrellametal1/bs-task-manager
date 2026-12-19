@@ -5,6 +5,81 @@ const heading=(label,right='')=>`<div class="page-heading"><h2>${label}</h2><spa
 panel('processes','Processes',heading('Processes','1-second samples · CPU = fraction of whole machine')+'<div class="suite-summary" id="system-summary"></div><div class="toolbar"><input id="process-search" aria-label="Filter processes" placeholder="Filter by name or PID"><select id="process-sort" aria-label="Sort processes"><option value="cpu_percent">CPU</option><option value="ram_bytes">Memory</option><option value="kernel_percent">Kernel</option><option value="name">Name</option><option value="pid">PID</option></select><span class="note ancilla-only">Ancilla frozen-app controls execute immediately on this local PC; OS-critical, Deus and CEC science processes stay protected.</span></div><div class="table-wrap"><table><thead><tr><th>Name</th><th>PID</th><th class="num">CPU</th><th class="num">Kernel</th><th class="num">RAM</th><th class="num">Threads</th><th class="num">User time</th><th class="num">Kernel time</th><th class="ancilla-only">Actions</th></tr></thead><tbody id="process-rows"></tbody></table></div>');
 panel('storage','Storage',heading('Storage','Blue: read · green: write · last 60 seconds · MiB/s')+'<div class="storage-grid"><section class="panel drive-panel"><h3>Drives</h3><div id="drive-cards"></div><p id="disk-mapping-state" class="note"></p></section><section class="chart overall-io"><h3>Overall IO · all drives</h3><dl id="disk-info"></dl><canvas id="disk-current-chart" aria-label="Overall IO read and write history"></canvas><div class="legend">Combined physical-disk throughput · not active-time %</div></section></div>');
 panel('network','Network',heading('Network','Aggregate interfaces · excludes no adapter by assumption')+'<div class="charts"><div class="chart"><h3>Receive / send · MiB/s</h3><canvas id="net-chart"></canvas></div><div class="panel"><h3>Interfaces</h3><div id="network-interfaces"></div></div></div>');
+panel('startup','Startup apps',heading('Startup apps','Changes take effect at your next Windows sign-in')+
+ '<section class="startup-board"><div class="startup-actions"><input type="search" id="startup-search" placeholder="Find an app" aria-label="Filter startup apps">'+
+ '<select id="startup-filter" aria-label="Filter by status"><option value="all">All apps</option><option value="on">Enabled</option><option value="off">Disabled</option></select>'+
+ '<button type="button" id="startup-refresh">Refresh</button><a href="ms-settings:startupapps">Windows Startup settings</a></div>'+
+ '<div class="startup-counts" id="startup-counts"></div><div class="note" id="startup-message" role="status" aria-live="polite"></div>'+
+ '<div id="startup-list" aria-label="Sign-in entries"></div><p class="note">Includes Run entries, Startup folders and packaged task records. Change packaged and restricted entries in Windows Startup settings, then refresh. Existing processes keep running. Scheduled tasks and services stay unchanged.</p></section>');
+(()=>{
+ const list=$('startup-list'), notice=$('startup-message'), search=$('startup-search'), filter=$('startup-filter');
+ let items=[],loading=false,sortKey='name',ascending=true,warnings=[];
+ function say(message){notice.textContent=[message,...warnings].filter(Boolean).join(' ')}
+ function status(x){return x.enabled==null?'Managed':x.enabled?'Enabled':'Disabled'}
+ function origin(x){return x.source==='Package'?'Packaged app':x.source==='StartupFolder'?'Startup folder':x.source==='Run32'?'Run · 32-bit':'Run'}
+ function scope(x){return x.scope==='user'?'Current user':'All users'}
+ const columns=[['name','Application',x=>x.name],['enabled','Status',status],['scope','Scope',scope],['source','Source',origin]];
+ function draw(){
+  const term=search.value.trim().toLocaleLowerCase(), mode=filter.value;
+  const rows=items.filter(x=>(mode==='all'||(mode==='on'?x.enabled===true:x.enabled===false))&&
+    columns.some(([,,get])=>get(x).toLocaleLowerCase().includes(term)));
+  const get=columns.find(([id])=>id===sortKey)[2];
+  rows.sort((a,b)=>(ascending?1:-1)*get(a).localeCompare(get(b),undefined,{numeric:true,sensitivity:'base'})||a.name.localeCompare(b.name));
+  const count=items.filter(x=>x.enabled===true).length,disabled=items.filter(x=>x.enabled===false).length;
+  $('startup-counts').textContent=rows.length+' of '+items.length+' apps   ·   '+count+' enabled   ·   '+disabled+' disabled   ·   '+(items.length-count-disabled)+' unknown';
+  const header=node('div','','startup-entry startup-head');
+  for(const [key,label] of columns){
+   const btn=node('button',label+(key===sortKey?(ascending?' ↑':' ↓'):''));
+   btn.onclick=()=>{ascending=sortKey===key?!ascending:true;sortKey=key;draw()};header.append(btn);
+  }
+  header.append(node('span','Action'));
+  list.replaceChildren(header);
+  for(const entry of rows){
+   const row=node('div','','startup-entry');
+   row.dataset.state=entry.enabled==null?'managed':entry.enabled?'on':'off';
+   const title=node('strong',entry.name);title.title=entry.name;
+   const state=node('span',status(entry),'startup-status');
+   const action=node('button',entry.enabled==null?'Managed':entry.enabled?'Disable':'Enable');
+   action.type='button';action.disabled=loading||entry.enabled==null||!!window.DEUS_READ_ONLY;
+   action.setAttribute('aria-label',action.textContent+' '+entry.name);
+   action.onclick=()=>update(entry);
+   const manage=node('a','Settings');
+   manage.href='ms-settings:startupapps';manage.setAttribute('aria-label','Open Windows Startup settings for '+entry.name);
+   row.append(title,state,node('span',scope(entry)),node('span',origin(entry)),entry.managed||entry.enabled==null?manage:action);list.append(row);
+  }
+  if(!rows.length)list.append(node('p',loading?'Checking Windows…':items.length?'No apps match this filter.':'No desktop startup entries found.','note'));
+ }
+ async function request(url,opts={}){
+  const res=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(12000),...opts});
+  const data=await res.json();
+  if(!res.ok)throw Error(data.error||'Unable to read startup apps');
+  return data;
+ }
+ async function reload(){
+  if(loading||window.DEUS_READ_ONLY)return;
+  loading=true;draw();say('Reading Windows startup choices…');
+  try{const data=await request('/api/startup');items=data.items;warnings=data.warnings;say('')}
+  catch(e){items=[];say(e.message)}finally{loading=false;draw()}
+ }
+ async function update(entry){
+  if(loading||entry.enabled==null||window.DEUS_READ_ONLY)return;
+  if(entry.scope==='machine'&&!confirm((entry.enabled?'Disable ':'Enable ')+entry.name+' at sign-in for all users?'))return;
+  loading=true;draw();say('Checking '+entry.name+'…');
+  try{
+   const health=await request('/api/health');
+   const result=await request('/api/startup/change',{method:'POST',headers:{'Content-Type':'application/json','X-Deus-App-Token':health.app_token},
+    body:JSON.stringify({id:entry.id,revision:entry.revision,enabled:!entry.enabled})});
+   if(result.item.id!==entry.id||result.item.enabled!==!entry.enabled||result.state!=='VERIFIED')throw Error('Refresh to check the current state.');
+   items=items.map(x=>x.id===entry.id?result.item:x);
+   say(entry.name+' · '+status(result.item)+' for the next sign-in. Windows readback verified.');
+  }catch(e){say(e.message+' Refresh to check the current choice.')}
+  finally{loading=false;draw()}
+ }
+ search.oninput=filter.onchange=draw;$('startup-refresh').onclick=reload;
+ new MutationObserver(()=>{if(!$('startup-page').hidden)reload()}).observe($('startup-page'),{attributes:true,attributeFilter:['hidden']});
+ if(window.DEUS_READ_ONLY){$('tab-startup').hidden=true;say('Startup changes require the local dashboard.')}
+})();
+
 panel('services','Services',heading('Services','Read-only Windows service inventory · 15-second refresh')+'<div class="toolbar"><input id="service-search" placeholder="Filter services" aria-label="Filter services"><span class="note">No start/stop/disable commands.</span></div><div class="table-wrap"><table><thead><tr><th>Service</th><th>Display name</th><th>Status</th><th>Startup</th><th>PID</th></tr></thead><tbody id="service-rows"></tbody></table></div>');
 panel('science','Tasks / Science',heading('Tasks / Science','Read-only jobs · publication ≠ private progress')+'<div class="suite-summary" id="science-summary"></div><div class="science-grid"><aside class="panel science-list"><h3>Scientific work</h3><div id="science-jobs" aria-label="Scientific jobs"></div><p class="note">Registered jobs only. This monitor never launches, pauses or restarts science.</p></aside><section class="panel science-detail"><div class="row"><h3 id="science-title"></h3><span id="science-state" class="badge"></span></div><p id="science-stage" class="note"></p><div id="science-progress" class="science-progress"></div><dl id="science-facts"></dl><div id="science-warning" class="science-warning" role="status"></div><h3 id="science-workers-heading">Worker results</h3><div id="science-workers" class="science-workers"></div><p id="science-note" class="note"></p></section></div>');
 panel('tuning','Tuning & Controls','<div class="page-heading"><div class="heading-title-cluster"><h2>Tuner &amp; Fans</h2><span class="legend" id="tuner-scope">Local controls</span></div><div class="bs-tuning-bench-wrap"><button id="deus-bench-toggle" class="bench-btn" type="button" aria-pressed="false" title="Zero-Overhead Bench Mode: freezes decorative 3D motion, neon pulses, and unloads Ancilla during GPU tuning or benchmarks">0-FX BENCH</button></div></div>'+`<section id="gpu-cooling" class="panel" tabindex="-1" aria-labelledby="gpu-cooling-title">
@@ -1036,7 +1111,7 @@ function initR3(){
 // R1: one shared snapshot, no added provider polling or hardware setter.
 const perfDetailPages=['cpu','gpu','memory','storage','network','cooling','hardware','sensors','fabric'];
 const perfHiddenTabs=['cpu','gpu','memory','storage','network','cooling','fabric','services','overview'];
-const perfPrimary=['performance','processes','hardware','sensors','tuning','lighting','science','evidence','settings'];
+const perfPrimary=['performance','processes','startup','hardware','sensors','tuning','lighting','science','evidence','settings'];
 function perfText(id,value){$(id).textContent=value??'Unavailable'}
 function perfNumber(value){return typeof value==='number'&&Number.isFinite(value)}
 function perfFresh(sample,maxAge){const at=Date.parse(sample?.sampled_at);const age=Date.now()-at;return Number.isFinite(at)&&age>=-1000&&age<=maxAge}
@@ -2097,6 +2172,7 @@ function initWin11Sidebar(){
  const icons={
   performance:['Performance','<svg viewBox="0 0 20 20" width="17" height="17"><path d="M2.5 14.5a7.5 7.5 0 1 1 15 0" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M10 11.5 L14.2 6.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="10" cy="12" r="1.8" fill="currentColor"/><path d="M3 16.5h14" stroke="currentColor" stroke-width="1.4" opacity=".6"/></svg>'],
   processes:['Processes','<svg viewBox="0 0 20 20" width="17" height="17"><rect x="2.5" y="3" width="15" height="3.6" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="2.5" y="8.2" width="15" height="3.6" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="2.5" y="13.4" width="15" height="3.6" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="5" cy="4.8" r=".9" fill="currentColor"/><circle cx="5" cy="10" r=".9" fill="currentColor"/><circle cx="5" cy="15.2" r=".9" fill="currentColor"/></svg>'],
+  startup:['Startup apps','<svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M10 2v8M5.5 4.8a7 7 0 1 0 9 0"/></svg>'],
   hardware:['CPU-Z · Specs','<svg viewBox="0 0 20 20" width="17" height="17"><rect x="5" y="5" width="10" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="7.6" y="7.6" width="4.8" height="4.8" fill="currentColor" opacity=".8"/><path d="M7.5 2v3M12.5 2v3M7.5 15v3M12.5 15v3M2 7.5h3M2 12.5h3M15 7.5h3M15 12.5h3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>'],
   sensors:['Thermals · Sensors','<svg viewBox="0 0 20 20" width="17" height="17"><path d="M10 2.5a2.3 2.3 0 0 0-2.3 2.3v6.6a3.8 3.8 0 1 0 4.6 0V4.8A2.3 2.3 0 0 0 10 2.5Z" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="10" cy="14.2" r="1.7" fill="currentColor"/><path d="M10 7.2v5.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>'],
   tuning:['Tuner & Fans','<svg viewBox="0 0 20 20" width="17" height="17"><path d="M4 5h12M4 10h12M4 15h12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="8" cy="5" r="2" fill="#0d131f" stroke="currentColor" stroke-width="1.6"/><circle cx="13" cy="10" r="2" fill="#0d131f" stroke="currentColor" stroke-width="1.6"/><circle cx="7" cy="15" r="2" fill="#0d131f" stroke="currentColor" stroke-width="1.6"/></svg>'],

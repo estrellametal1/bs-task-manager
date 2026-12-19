@@ -31,6 +31,10 @@ def run():
             name = req.url.split("localhost/")[1].split("?")[0]
             if name in ("suite.js", "suite.css", "index.html", "portable_ui.js"):
                 return route.fulfill(path=str(ROOT / name))
+            if name == "api/startup":
+                return route.fulfill(json={"warnings":[],"items":[{"name":"Sample application","source":"Run",
+                    "scope":"user","enabled":True,"id":"a"*32,"revision":"b"*32},
+                    {"name":"Packaged app","source":"Package","scope":"user","managed":True,"enabled":False}]})
             if name == "api/ancilla/status":
                 return route.fulfill(json={"request_token": "fixture", "base_state": base})
             if name == "api/gpu":
@@ -59,6 +63,14 @@ def run():
 
         page.route("**/*", respond)
         page.goto("http://localhost/index.html?nosplash=1&tab=tuning")
+        page.locator("#tab-startup").click()
+        page.get_by_role("button",name="Disable Sample application").wait_for()
+        assert page.locator("#startup-list .startup-entry").count()==3
+        page.locator("#startup-search").fill("Sample")
+        assert page.locator("#startup-list .startup-entry").count()==2
+        page.locator("#startup-search").fill("")
+        page.locator("#startup-filter").select_option("off")
+        assert page.locator("#startup-list .startup-entry").count()==2
         page.locator("#tab-tuning").click()
         workload = page.locator("#tune-profile")
         assert workload.locator("option").all_text_contents() == ["Gaming", "Math & Science", "AI Work"]

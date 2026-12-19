@@ -3,7 +3,7 @@
 **A zero-install, zero-cloud Windows hardware dashboard with a soul.**
 BrainSlayer OS · DNAi Task Manager Suite · EMP Software (Estrella Metal Productions)
 
-**0.13.0 hardware control candidate** · [Changes and qualification](CHANGELOG.md)
+**0.13.1 hardware control candidate** · [Changes and qualification](CHANGELOG.md)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-ff5533)]()
 
 [![License](https://img.shields.io/badge/license-MIT-a9b5c5)](LICENSE)
@@ -64,6 +64,10 @@ For complete commands, voice modes, Process X-Ray details, and Tuner stances, se
 ![Tuner showing GPU cooling controls with simulated data](docs/images/ancilla-cooling.png)
 
 The screenshot uses simulated devices. It demonstrates navigation and controls only.
+
+## Startup apps
+
+Select **Startup apps** in the sidebar. Filter by name, scope or source and sort by status. Enable or disable existing desktop entries for the next sign-in. All-user changes require confirmation and an account with sufficient access. The app checks the saved Windows state after each change. Use the Windows Settings link for packaged apps and restricted entries. Startup changes do not start or stop running programs.
 
 ## Repository layout
 

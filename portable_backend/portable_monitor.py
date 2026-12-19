@@ -25,11 +25,12 @@ from portable_gpu import PortableTelemetry
 from gpu_control import GPUControl
 from boards import board_fans
 from platform_review import Review
+from startup_apps import StartupApps
 from system_metrics import SystemMetrics, read_ai_activity
 
 APPLICATION_ID = "DEUS_TASK_MANAGER_PORTABLE"
-BUILD_ID = "DEUS_TM_0130_20261218"
-VERSION = "0.13.0"
+BUILD_ID = "DEUS_TM_0131_20261218"
+VERSION = "0.13.1"
 HERE = Path(__file__).resolve().parent
 ASSETS = {"index.html": "text/html; charset=utf-8",
           "suite.js": "text/javascript; charset=utf-8",
@@ -103,6 +104,7 @@ class Runtime:
         self.started_at = stamp()
         self.gpu = GPUControl()
         self.review = Review(self.data_dir)
+        self.startup = StartupApps()
         self.fans = board_fans(self.data_dir)
         self.ancilla, self.ancilla_note = build_ancilla(self.gpu, self.fans)
 
@@ -256,6 +258,8 @@ def handler_for(runtime, port):
             elif route == "/api/ai/activity":
                 self._reply(200, read_ai_activity())
                 return
+            elif route == "/api/startup":
+                self._reply(200, runtime.startup.snapshot())
             elif route == "/api/platform":
                 inventory = runtime.system.snapshot().get("hardware_inventory") or {}
                 self._reply(200, runtime.review.snapshot(inventory))
@@ -357,6 +361,23 @@ def handler_for(runtime, port):
                     self._reply(400, {"error": str(exc)})
                 except Exception as exc:
                     self._reply(409, {"error": str(exc)})
+                return
+            if self.path == "/api/startup/change":
+                if not secrets.compare_digest(self.headers.get("X-Deus-App-Token", "").encode(),
+                                              runtime.app_token.encode()):
+                    self._reply(403, {"error": "Application token required"})
+                    return
+                if self.headers.get_content_type() != "application/json" or len(body) > 512:
+                    self._reply(400, {"error": "Expected a single JSON startup choice"})
+                    return
+                try:
+                    self._reply(200, runtime.startup.change(json.loads(body)))
+                except PermissionError:
+                    self._reply(403, {"error":"Use Windows Startup settings to change this entry."})
+                except ValueError as exc:
+                    self._reply(400, {"error":str(exc)})
+                except OSError:
+                    self._reply(409, {"error":"Could not verify this startup setting. Refresh the list."})
                 return
             if self.path == "/api/platform/baseline":
                 if not secrets.compare_digest(self.headers.get("X-Deus-App-Token", "").encode(),

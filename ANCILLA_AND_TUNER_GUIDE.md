@@ -1,4 +1,4 @@
-# BS Task Manager 0.13.0 — Ancilla AI & Tuner Quick-Start Guide
+# BS Task Manager 0.13.1 — Ancilla AI & Tuner Quick-Start Guide
 
 **Local Windows x64 monitoring with optional GPU and motherboard controls.**
 BrainSlayer OS · DNAi Task Manager Suite · EMP Software (Estrella Metal Productions)
@@ -182,3 +182,7 @@ CPU ratio, CPU voltage, memory voltage, frequency, timings and XMP changes requi
 - Choose **Settings → Exit this Task Manager** to stop the server. Closing a browser tab alone can leave it running. The controller attempts to restore session-owned offsets and power and release manual GPU fans when its parent exits.
 - If recovery is uncertain, inspect the vendor utility before continuing. The local GPU session directory under %LOCALAPPDATA%\DeusTaskManager\GPU contains before snapshots and receipts. Keep its contents private. An interrupted session can require explicit stock reset. No saved overclock is replayed automatically.
 - Keep the prior release available. Exit this version before switching back. Use a separate folder for portable versions. A program downgrade cannot undo a firmware setting.
+
+## Startup apps
+
+Use the sidebar to review sign-in entries. Choose **Disable** to prevent an existing desktop entry from starting at a future sign-in, or **Enable** to restore it. Computer-wide changes affect other users. Choose **Settings** for packaged apps. Select **Refresh** after making changes outside this app. A readback confirms the saved flag only. It cannot guarantee that a future login will run the app or that separate scheduled tasks will respect that flag.

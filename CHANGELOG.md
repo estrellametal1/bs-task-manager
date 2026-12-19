@@ -1,3 +1,10 @@
+# BS Task Manager 0.13.1 candidate
+
+- Added a Startup apps page to portable and installed builds. It lists user and computer Run entries, 32-bit machine entries, Startup folders and per-user packaged task records.
+- The local interface changes approval flags for existing desktop items only. The app checks for concurrent changes and reads the result back. Unrecognized approval formats and packaged apps are delegated to Windows Settings. The Windows approval storage format is implementation-dependent.
+- The page leaves command lines private. It cannot create, delete or launch startup programs. Login policies, services, scheduled tasks and boot drivers are outside its scope.
+- The controller close path now waits for a final restoration receipt. Verify the actual driver state in the vendor utility if shutdown is unconfirmed.
+
 # BS Task Manager 0.13.0 candidate
 
 ## Hardware control

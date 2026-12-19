@@ -1529,3 +1529,25 @@ footer{white-space:normal;max-height:3.9em;overflow:auto;text-overflow:clip;over
  #performance-page .disk-traces .perf-disk-history>.row{display:grid;gap:2px}
  #performance-page .disk-traces .legend{font-size:10.5px;gap:1px 5px}
 }
+
+#startup-page .startup-board{display:grid;align-content:start;gap:12px;padding:14px;min-width:0}
+#startup-page .startup-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+#startup-search{min-width:120px;flex:1;max-width:450px}
+#startup-page a,#startup-page .startup-entry[data-state=on] .startup-status{color:var(--c-gpu,#2ef2c8)}
+#startup-page .startup-counts{font-variant-numeric:tabular-nums;font-size:14px;font-weight:600;white-space:pre-wrap}
+#startup-message:empty{display:none}
+#startup-page .startup-entry{display:grid;grid-template-columns:minmax(130px,2fr) minmax(80px,.75fr) minmax(93px,1fr) minmax(92px,1fr) 88px;gap:10px;align-items:center;border-bottom:1px solid #8295b331;padding:9px 8px;overflow-wrap:anywhere;font-size:13px}
+#startup-page .startup-entry strong{font-weight:600}
+#startup-page .startup-entry:hover{background:#879cdc12}
+#startup-page .startup-head button{padding:5px 0;background:transparent;border:0;box-shadow:none;text-align:left;font:inherit;color:inherit}
+#startup-page .startup-entry span{opacity:.88}
+#startup-page .startup-entry button{min-height:32px}
+#startup-page .startup-entry[data-state=on] .startup-status{opacity:1}
+@media(max-width:860px){
+ #startup-page .startup-entry{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 78px;gap:6px}
+ #startup-page .startup-entry strong{grid-column:span 2}
+ #startup-page .startup-entry :is(button,a):last-child{grid-column:3;grid-row:2}
+ #startup-page .startup-head{display:flex;flex-wrap:wrap;gap:12px}
+ #startup-page .startup-head span{display:none}
+ #startup-page .startup-board{padding:5px}
+}
