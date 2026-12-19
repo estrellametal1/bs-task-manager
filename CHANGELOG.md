@@ -5,7 +5,21 @@
 - The page leaves command lines private. It cannot create, delete or launch startup programs. Login policies, services, scheduled tasks and boot drivers are outside its scope.
 - The controller close path now waits for a final restoration receipt. Verify the actual driver state in the vendor utility if shutdown is unconfirmed.
 
-# BS Task Manager 0.13.0 candidate
+## Windows verification for 0.13.1
+
+Both unsigned packages were built from commit 7705c78. The tests ran on one Windows host with an RTX 4090. The 165 automated tests and offline browser checks passed. The ZIP and the installer extraction had identical 104-file payloads. Both loaded the seven required modules. The per-user installer passed clean installation, first launch, upgrade from 0.13.0 and uninstall with an unrelated file preserved.
+
+| Feature | Observed in both packages | Still unverified |
+| --- | --- | --- |
+| Startup apps | Enabled and disabled an isolated desktop item in the UI and checked Windows after each change. Packaged tasks appeared alongside desktop entries. | Behavior across a real sign-out and other Windows builds |
+| Ancilla | Local intent recognition and memory status queries | Physical microphone and recognition in a noisy room |
+| NVIDIA fans | Set both fan targets to 100 percent, independently observed rising duty and restored both to automatic control | Other boards and sustained thermal testing |
+| GPU tuning | Wrote and read back stock power and zero clock offsets. Short FP16, FP32 and FP64 CUDA checks passed. | Nonzero offsets, changed power limits, prolonged stability and performance gains |
+| ASUS Fan Xpert | Reapplied the active Full Blast preset using the vendor helper and verified the same five stored full-duty curves | RPM response or changing to a different preset |
+
+These checks ran with elevated access. Testing on a second clean machine, standard-user elevation and recovery from a real driver crash remain open. CPU voltage, memory voltage and memory timings remain outside the available write controls.
+
+# BS Task Manager 0.13.0 candidate (historical)
 
 ## Hardware control
 
