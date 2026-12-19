@@ -1,3 +1,10 @@
+# BS Task Manager 0.13.4 local candidate
+
+- Work & Agents now opens with a rolling 60-second line chart using the same renderer as Performance. Toggle individual metrics or switch to Lane lines for per-lane speeds. Retained Cards and Lane bars.
+- Added combined history lines over all six time ranges. Gaps are left blank.
+- Compacted the selected sensor plot and moved it above the readings for split-screen use. Read the optional CPU packet every second to stay within its existing freshness limit.
+- Renamed the hardware page and navigation to PC-Z Specs.
+
 # BS Task Manager 0.13.3 local candidate
 
 - Promoted Services to the navigation rail. Added Users, Details and App history with local counters, session filtering, service-to-process links and an in-memory reset.

@@ -156,7 +156,7 @@ footer{margin:0;padding:5px 14px;flex:none;font-size:10.5px;color:var(--muted);w
   </div>
   <div class="brand-copy">
    <div class="brand-title-row"><h1>BS Task Manager</h1><span class="os-pill" title="BrainSlayer Operating System · DNAi Task Manager Suite · EMP Software (Estrella Metal Productions Software, Est. 2024)">BRAINSLAYER OS // DNAi SUITE</span></div>
-   <div class="muted brand-sub">v0.13.3 · Local controls · No usage analytics</div>
+   <div class="muted brand-sub">v0.13.4 · Local controls · No usage analytics</div>
   </div>
  </div>
 
@@ -248,7 +248,7 @@ footer{margin:0;padding:5px 14px;flex:none;font-size:10.5px;color:var(--muted);w
 <div id="perf-disks" aria-label="Physical disk list"></div><p class="note" id="perf-disk-state"></p>
 <button class="resource" data-detail="network"><div class="res-head"><strong>Network</strong><span class="res-tag">NIC</span></div><span id="rail-network">Unavailable</span></button>
 <button class="resource" data-detail="cooling"><div class="res-head"><strong>Cooling &amp; sensors</strong><span class="res-tag res-tag-hot">THRM</span></div><span id="rail-cooling">Unavailable</span></button>
-<button class="resource" data-detail="hardware"><div class="res-head"><strong>System specifications</strong><span class="res-tag">CPU-Z</span></div><span id="rail-inventory">Collecting identity</span></button>
+<button class="resource" data-detail="hardware"><div class="res-head"><strong>System specifications</strong><span class="res-tag">PC-Z</span></div><span id="rail-inventory">Collecting identity</span></button>
 <button class="resource" data-detail="sensors"><div class="res-head"><strong>Sensors</strong><span class="res-tag">180+</span></div><span>Readings / source / history</span></button>
 <button class="resource" data-detail="fabric"><div class="res-head"><strong>Fabric View</strong><span class="res-tag res-tag-ram">AI</span></div><span>Models / native work</span></button>
 </div></details>
@@ -406,7 +406,7 @@ function hexAlpha(color,alpha){
  }
  return color;
 }
-function chart(id,rows,series,max=100){
+function chart(id,rows,series,max=100,liveNow=null){
  const c=$(id);if(!c)return;const w=c.clientWidth,h=c.clientHeight,ratio=window.devicePixelRatio||1;if(w<=0||h<=0)return;
  const rw=Math.round(w*ratio),rh=Math.round(h*ratio);if(c.width!==rw||c.height!==rh){c.width=rw;c.height=rh}
  const x=c.getContext('2d');x.setTransform(ratio,0,0,ratio,0,0);x.clearRect(0,0,w,h);
@@ -415,13 +415,14 @@ function chart(id,rows,series,max=100){
  x.font='10px Consolas, Bahnschrift, Segoe UI, sans-serif';x.strokeStyle='rgba(56,92,132,0.28)';x.fillStyle='#7f95b2';x.lineWidth=1;
  for(let i=0;i<=4;i++){const y=Math.floor(t+ph*i/4)+.5;x.beginPath();x.moveTo(l,y);x.lineTo(w-r,y);x.stroke();x.fillText(axisLabel(max*(1-i/4)),2,y+3.5)}
  for(let i=0;i<=6;i++){const vx=Math.floor(l+pw*i/6)+.5;x.beginPath();x.moveTo(vx,t);x.lineTo(vx,t+ph);x.stroke()}
- if(!rows.length){x.fillStyle='#8fa4c0';x.fillText('AWAITING TELEMETRY STREAM…',l+10,t+20);return}
- rows=rows.filter(p=>Date.parse(p.at)>=Date.parse(rows[rows.length-1].at)-60000);if(!rows.length)return;
- const ts=rows.map(p=>Date.parse(p.at)),end=ts[ts.length-1],start=end-60000,span=Math.max(60000,end-start);
+ if(!rows.length){x.fillStyle='#8fa4c0';x.fillText('Waiting for local samples…',l+10,t+20);return}
+ const rightEdge=liveNow??Date.parse(rows.at(-1).at);
+ rows=rows.filter(p=>Date.parse(p.at)>=rightEdge-60000&&Date.parse(p.at)<=rightEdge);if(!rows.length)return;
+ const ts=rows.map(p=>Date.parse(p.at)),end=rightEdge,start=end-60000,span=Math.max(60000,end-start);
  const bench=document.body.classList.contains('bench-mode');
  for(const [si,[key,color]] of series.entries()){
   const segs=[];let cur=[];
-  rows.forEach((p,i)=>{const v=p[key];if(!Number.isFinite(v)){if(cur.length){segs.push(cur);cur=[]}return}const xx=l+(ts[i]-start)/span*pw,yy=t+ph*(1-Math.min(max,Math.max(0,v))/max);cur.push([xx,yy])});
+  rows.forEach((p,i)=>{if(liveNow!=null&&cur.length&&ts[i]-ts[i-1]>5000){segs.push(cur);cur=[]}const v=p[key];if(!Number.isFinite(v)){if(cur.length){segs.push(cur);cur=[]}return}const xx=l+(ts[i]-start)/span*pw,yy=t+ph*(1-Math.min(max,Math.max(0,v))/max);cur.push([xx,yy])});
   if(cur.length)segs.push(cur);
   if(!segs.length)continue;
   if(si===0||series.length<=2){
@@ -443,7 +444,7 @@ function chart(id,rows,series,max=100){
   const lastSeg=segs[segs.length-1],tip=lastSeg[lastSeg.length-1];
   if(tip){x.fillStyle=color;x.beginPath();x.arc(tip[0],tip[1],bench?2:2.6,0,Math.PI*2);x.fill()}
  }
- x.fillStyle='#7f95b2';x.fillText(new Date(start).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}),l,h-3);x.fillText('NOW',w-34,h-3)
+ x.fillStyle='#7f95b2';x.fillText(liveNow!=null?'−60 s':new Date(start).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}),l,h-3);x.fillText('NOW',w-34,h-3)
 }
 function workerCard(w,done){const c=node('article','','worker'+(done&&w.state==='PUBLISHED'?' published':''));const title=node('div','','row');title.append(node('h3',`Worker CPU ${w.core.join(', ')}`),node('span',done?(w.state==='PUBLISHED'?'Published':'Review'):w.process.alive?'Computing':'Process not confirmed','badge'));c.append(title,node('div',`${ir(w.product.a)} × ${ir(w.product.b)}`,'product'));if(done){c.append(node('p',`${w.channels} channels / ${w.frames==null?'unknown':w.frames} frames ${w.state==='PUBLISHED'?'accepted':'require review'}`),node('p',`CPU time ${duration(w.cpu_seconds)}`,'small muted'),node('p',w.gpu_actually_used?'CUDA execution witnessed':'See numerical backend evidence','small muted'))}else{c.append(node('p',`${w.complete_private_channels||0} private channels / ${w.complete_private_frames||0} saved frames`),node('p',`Active ${pct(w.process.cpu_percent_one_core)} of one core · ${gi(w.process.rss_bytes)}`,'small'));const s=w.execution_stage||{};c.append(node('p',s.channel?`Output ${ir(s.channel[2])} · ${s.stage}`:w.last_channel?`Last HP output ${ir(w.last_channel[2])}`:'No completed channel yet','small muted'),node('p',`PID ${w.process.pid||'unconfirmed'} · ${w.state}`,'small muted'))}return c}
 let latest,busy=false,lastSuccess=0,fanToken=null,fanBusy=false,fanPending=false;

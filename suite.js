@@ -289,7 +289,7 @@ panel('tuning','Tuning & Controls','<div class="page-heading"><div class="headin
 <div id="tune-checks" class="control-state"></div><div class="button-row"><button id="gpu-tune" class="primary" disabled>Start measured tuning</button><button id="gpu-cancel" disabled>Cancel tuner</button></div><progress id="tune-progress" max="12" value="0"></progress><div id="tune-result" class="control-state"></div><p class="tune-note">Synthetic trials do not certify real-world throughput, accuracy or long-term stability. No candidate is applied automatically.</p><h3>Limits</h3><p class="note">No voltage, BIOS, driver or global scheduling changes. No background startup OC. Do not run MSI Afterburner or another tuning controller simultaneously. Synthetic trials run only after Start.</p></div></section></div>`);
 panel('settings','Settings',heading('Settings','BS Task Manager · BrainSlayer OS — DNAi Task Manager Suite')+'<section class="panel bs-settings-theme-panel" id="bs-settings-theme-panel"><div class="row"><h3>Appearance &amp; Theme</h3><span class="badge">6 PRESETS</span></div><p class="note">Select the BrainSlayer OS command deck color theme. Persisted locally in this browser; voice &amp; Ancilla commands stay active.</p><div class="bs-settings-theme-row"><label class="theme-picker" for="deus-theme-select"><span>Color theme</span><select id="deus-theme-select" aria-label="Color theme"><option value="brainslayer">BrainSlayer · Forerunner</option><option value="cybermetal">Cyber-Metal · Neon Punk</option><option value="cryocore">Cryo-Core · Sub-Zero Venom</option><option value="hellforge">Hellforge · Thrash Crimson</option><option value="synthwave">Overdrive · Plasma Synth</option><option value="thermalsync">Thermal-Sync · Live Temp</option></select></label></div></section><details class="panel r9-policy-details"><summary>Collection and control policy</summary><dl><dt>System/GPU collection</dt><dd>1 Hz cached samples, not per-browser-client collection</dd><dt>CPU sensors</dt><dd id="suite-sensor-state">Checking helper</dd><dt>Wi-Fi</dt><dd>Read-only paired viewer. No fan, clock, power or tuning commands over LAN.</dd><dt>CEC</dt><dd>Evidence view only. No generation/restart/recoupling controls.</dd><dt>GPU control</dt><dd>Separate elevated helper. Driver readback required after writes; no startup writes.</dd><dt>Remaining hardware limits</dt><dd>Raw SPD, actual memory timings, DIMM/VRM sensors, true effective clocks and measured fan tachometers require qualified providers. Process GPU accounting is available for the verified local runner. Startup/service editing, voltage tuning and long-term tuning stability are not asserted.</dd></dl></details>');
 // R2 hardware inventory: source-qualified, read-only, uses existing /api/status.
-panel('hardware','Hardware specifications',heading('Hardware specifications','Read-only hardware identity and sensor data')+
+panel('hardware','PC-Z Specs',heading('PC-Z Specs','Read-only hardware identity and sensor data')+
  '<div class="inv-nav" role="group" aria-label="Hardware specification categories"><button data-inv="cpu" aria-pressed="true">CPU</button><button data-inv="board" aria-pressed="false">Mainboard / BIOS</button><button data-inv="gpu" aria-pressed="false">GPU</button><button data-inv="memory" aria-pressed="false">Memory / slots</button></div>'+
  '<div id="inv-status" class="note" role="status">Waiting for cached hardware inventory</div>'+
  '<div class="inv-scroll"><div id="inv-live" class="panel inv-live" aria-label="Live measurements"></div><div id="inv-slot-strip" class="inv-slot-strip" hidden aria-label="Physical memory slot overview"></div><div id="inv-body" class="inv-grid"></div><p id="inv-limit" class="note"></p></div>');
@@ -649,7 +649,7 @@ function initR7(){
 panel('sensors','Sensors',heading('Sensors','Passive provider readings · no control actions')+
  '<div class="sensor-actions"><label>Device <select id="sensor-group"><option value="all">All devices</option><option>CPU</option><option>GPU</option><option>Memory</option><option>Storage</option><option>Network</option><option>Board</option><option>ACPI</option></select></label><label>Sort <select id="sensor-sort"><option value="important">Important first</option><option value="device">Device / sensor</option><option value="status">Status</option><option value="unit">Unit</option></select></label><label>Window <select id="sensor-window"><option value="60">60 seconds</option><option value="300">5 minutes</option></select></label><button id="sensor-pause" type="button">Pause view</button><button id="sensor-export" type="button">Export JSON</button></div>'+
  '<p id="sensor-state" class="note" role="status"></p><p id="r9-sensor-issues" class="note r9-needs-attention" role="status" hidden></p><div class="sensor-layout"><div class="panel sensor-table-wrap"><table class="sensor-table"><thead><tr><th>Sensor</th><th>Current</th><th>Min / avg / max</th><th>Status / details</th></tr></thead><tbody id="sensor-rows"></tbody></table></div>'+
- '<section class="panel sensor-plot"><h3 id="sensor-plot-title">Select a numeric sensor</h3><p id="sensor-plot-info" class="note"></p><canvas id="sensor-chart" aria-label="Selected sensor history"></canvas><p class="note">Distinct valid source samples only. History collected in this browser, not a persistent log or hardware safety guard.</p></section></div>');
+ '<section class="panel sensor-plot"><h3 id="sensor-plot-title">Select a numeric sensor</h3><p id="sensor-plot-info" class="note"></p><canvas id="sensor-chart" aria-label="Selected sensor history"></canvas><p class="note">Valid samples only · in memory · monitoring only.</p></section></div>');
 panel('fabric','Fabric View',heading('Fabric View','Observed hardware, resident models and native work records')+
  '<div id="fabric-status" class="note" role="status">Waiting for cached observers</div><div class="fabric-scroll"><div id="fabric-metrics" class="fabric-metrics"></div><div id="fabric-body" class="inv-grid"></div><p class="note">Read-only local observer. No queue, model launch, resource reservation, dispatch, or inferred cloud-worker activity.</p></div>');
 const sensorHistory=new Map(),sensorHistoryIdentity=new Map(),sensorMax=300,sensorMaxAge=300000,sensorLimit=512;
@@ -1819,7 +1819,7 @@ function mountTokenChart(parent){
  const saved=(k)=>{try{return localStorage.getItem('bs-history-'+k)}catch{return null}};
  const save=(k,v)=>{try{localStorage.setItem('bs-history-'+k,v)}catch{}};
  let span=Object.hasOwn(tags,saved('range'))?saved('range'):'14d';
- let compare=saved('metric')==='compare',speed=saved('metric')==='speed',data=null,next=0,serial=0,focus=-1,locked=false;
+ let curves=saved('metric')==='curves',compare=['compare','curves'].includes(saved('metric')),speed=saved('metric')==='speed',data=null,next=0,serial=0,focus=-1,locked=false;
  const status=node('div','','tm-status');status.setAttribute('role','status');
  const stats=node('div','','tm-stats'),plot=node('div','','tm-plot');
  const axis=node('div','','tm-axis'),grid=node('div','','tm-grid'),bars=node('div','','tm-bars');
@@ -1840,6 +1840,7 @@ function mountTokenChart(parent){
   chip.setAttribute('aria-pressed','true');chip.dataset.series=key;
   chip.append(node('span',label),node('strong','—'),node('small',unit));
   chip.onclick=()=>{
+   if(!data)return;
    if(enabled.has(key)){if(enabled.size===1)return;enabled.delete(key)}else enabled.add(key);
    chip.setAttribute('aria-pressed',String(enabled.has(key)));draw();
   };
@@ -1850,7 +1851,7 @@ function mountTokenChart(parent){
   const defs=series.filter(([key])=>enabled.has(key));
   const high=defs.map(x=>Math.max(0,...list.map(b=>x[4](b)??0)));
   const any=list.some(b=>defs.some(x=>Number.isFinite(x[4](b))));
-  heading.textContent='Workload';source.textContent='Local engine · grouped bars';
+  heading.textContent='Workload';source.textContent=curves?'Local engine · lines':'Local engine · grouped bars';
   stats.replaceChildren();legend.replaceChildren();axis.replaceChildren();bars.replaceChildren();xaxis.replaceChildren();
   for(let j=4;j>=0;j--)axis.append(node('span',j*25+'%'));
   for(let j=0;j<4;j++){
@@ -1874,9 +1875,28 @@ function mountTokenChart(parent){
      bar.dataset.raw=String(v);bar.style.height=v>0?Math.max(.5,100*v/high[j])+'%':'2px';
      if(v===0)bar.classList.add('mgr-zero');
     }else bar.classList.add('mgr-absent');
-    wrap.append(bar);
+    if(!curves)wrap.append(bar);
    });bars.append(wrap);
   });
+  if(curves){
+   const svgNS='http://www.w3.org/2000/svg',layer=document.createElementNS(svgNS,'svg');
+   layer.classList.add('wa-curves');layer.setAttribute('aria-hidden','true');
+   layer.setAttribute('viewBox','0 0 1000 240');layer.setAttribute('preserveAspectRatio','none');
+   defs.forEach(([key,label,unit,color,value],j)=>{
+    const path=document.createElementNS(svgNS,'path');
+    let d='',previous=false;
+    list.forEach((b,i)=>{
+     const v=value(b);
+     if(!Number.isFinite(v)){previous=false;return}
+     const x=(i+.5)*1000/n,y=238-236*v/(high[j]||1);
+     d+=(previous?' L':' M')+x+' '+y;
+     if(!previous&&!Number.isFinite(value(list[i+1]||{})))d+=' l0.01 0';
+     previous=true;
+    });
+    path.setAttribute('stroke',color);path.setAttribute('d',d);path.dataset.key=key;layer.append(path);
+   });
+   grid.append(layer);
+  }
   if(focus<0||focus>=n)focus=n-1;
   empty.hidden=any;cursor.hidden=!any;empty.textContent='No samples in this range.';
   legend.append(node('span','100% = each color’s own maximum. Select a color to hide or show it.'),
@@ -1903,12 +1923,12 @@ function mountTokenChart(parent){
   if(v===span&&data)return;
   span=v;save('range',span);data=null;focus=-1;locked=false;select();reset();refresh(true);
  });
- group(metrics,[['output','Output','Output tokens'],['speed','Speed','Active decode speed'],['compare','Combined bars','Compare active lanes, decode, queued and requests']],v=>{
-  compare=v==='compare';speed=v==='speed';save('metric',v);locked=false;focus=-1;select();if(data)draw();
+ group(metrics,[['output','Output','Output tokens'],['speed','Speed','Active decode speed'],['curves','Lines','Combined lines'],['compare','Combined bars','Compare active lanes, decode, queued and requests']],v=>{
+  curves=v==='curves';compare=curves||v==='compare';speed=v==='speed';save('metric',v);locked=false;focus=-1;select();if(data)draw();
  });
  function select(){
   for(const b of ranges.children)b.setAttribute('aria-pressed',String(b.dataset.value===span));
-  for(const b of metrics.children)b.setAttribute('aria-pressed',String(b.dataset.value===(compare?'compare':speed?'speed':'output')));
+  for(const b of metrics.children)b.setAttribute('aria-pressed',String(b.dataset.value===(curves?'curves':compare?'compare':speed?'speed':'output')));
   panel.classList.toggle('tm-speed',speed);
   panel.classList.toggle('mgr-compare',compare);multikey.hidden=!compare;
   heading.textContent=compare?'Workload':'Token history';
@@ -1976,11 +1996,13 @@ function mountTokenChart(parent){
   box.append(node('span',title),node('strong',value),node('small',unit));stats.append(box);
  }
  function reset(){
+  grid.querySelector('.wa-curves')?.remove();
   for(const x of [stats,bars,detail,axis,xaxis,legend])x.replaceChildren();
   source.textContent='';cursor.hidden=true;empty.hidden=false;empty.textContent='Reading local counters…';
   status.textContent='';bars.tabIndex=-1;
  }
  function draw(){
+  grid.querySelector('.wa-curves')?.remove();
   if(compare)return compareBars();
   const list=data.bars,n=list.length,values=list.map(getValue);
   const found=list.filter(b=>Number.isFinite(getValue(b)));
@@ -2090,17 +2112,130 @@ function initAIWork(){
  const message=node('p','','note');
  engine.classList.add('tm-engine');
  const viewBar=node('div','','mgr-view'),buttons=node('div','','tm-switch'),rates=node('div','','mgr-lanes');
- const cards=node('button','Cards'),horizontal=node('button','Lane bars');
- cards.type=horizontal.type='button';buttons.append(cards,horizontal);
- viewBar.append(node('small','Live lanes'),buttons);
- let rateView=false;try{rateView=localStorage.getItem('bs-lanes')==='bars'}catch{}
- function laneView(b){
-  rateView=b;lanes.hidden=b;rates.hidden=!b;
-  cards.setAttribute('aria-pressed',String(!b));horizontal.setAttribute('aria-pressed',String(b));
-  try{localStorage.setItem('bs-lanes',b?'bars':'cards')}catch{}
+ const live=node('div','','wa-live'),plot=node('canvas',''),key=node('div','','wa-key');
+ const readout=node('div','','wa-readout'),unit=node('small','Live · 60 s');
+ plot.id='wa-trend';plot.tabIndex=0;plot.role='img';
+ plot.setAttribute('aria-label','Live activity over the last 60 seconds. New samples enter on the right.');
+ readout.id='wa-readout';plot.setAttribute('aria-describedby',readout.id);
+ const modes=[['work','Workload'],['lines','Lane lines'],['bars','Lane bars'],['cards','Cards']];
+ const palette=['#36e0ff','#58eda4','#ffae50','#c092ff','#ff6888','#729dff'];
+ const workload=[['active','Active lanes','lanes'],['decode','Decode','tok/s'],['queue','Queued','waiting'],
+  ['requests','New requests','new'],['free','Free VRAM','GiB'],['watts','GPU power','W']];
+ const excluded=new Set(['free','watts']),stream=[];
+ let mode='work',engineID='',pinnedAt=null,lastLegend='',shown=[],lastEnd=0;
+ try{const pick=localStorage.getItem('bs-live-view');if(modes.some(([k])=>k===pick))mode=pick}catch{}
+ const currentRate=v=>v.is_processing?v.tok_s:v.state==='idle'?0:null;
+ function remember(e){
+  if(!e?.available||!perfNumber(e.sampled_at_ms))return;
+  const ms=e.sampled_at_ms,age=Date.now()-ms;
+  if(age>8000||age< -1000)return;
+  const identity=JSON.stringify([e.service,e.model,e.engine]);
+  if(identity!==engineID){stream.length=0;pinnedAt=null;engineID=identity}
+  const prev=stream.at(-1);
+  if(prev&&ms<=prev.ms)return;
+  const val=e.requests_total;
+  const change=prev&&ms-prev.ms<=5000&&perfNumber(prev.total)&&perfNumber(val)&&val>=prev.total?val-prev.total:null;
+  const row={at:new Date(ms).toISOString(),ms,total:val,active:e.active_slots,capacity:e.slots_total,
+   decode:e.aggregate_decode_tok_s??(e.active_slots===0?0:null),queue:e.slots_queued,requests:change};
+  for(const v of e.slots)if(Number.isInteger(v.id))row['slot'+v.id]=currentRate(v);
+  const gpu=latest?.hardware?.gpu;
+  if(gpu?.available&&perfFresh(gpu,16000)){
+   if(perfNumber(gpu.vram_total_bytes)&&perfNumber(gpu.vram_used_bytes)&&gpu.vram_total_bytes>=gpu.vram_used_bytes)
+    row.free=(gpu.vram_total_bytes-gpu.vram_used_bytes)/1073741824;
+   row.watts=gpu.power_w;
+  }
+  stream.push(row);
+  while(stream.length>64||stream[0].ms<ms-60000)stream.shift();
  }
- cards.onclick=()=>laneView(false);horizontal.onclick=()=>laneView(true);laneView(rateView);
- engine.append(top,message,summary,viewBar,lanes,rates);
+ function laneView(v){
+  mode=v;pinnedAt=null;lastLegend='';
+  lanes.hidden=v!=='cards';rates.hidden=v!=='bars';live.hidden=v==='cards'||v==='bars';
+  for(const b of buttons.children)b.setAttribute('aria-pressed',String(b.dataset.view===v));
+  unit.textContent=live.hidden?'Live lanes':'Live · 60 s';
+  try{localStorage.setItem('bs-live-view',v)}catch{}
+ }
+ for(const [v,label] of modes){
+  const b=node('button',label);b.type='button';b.dataset.view=v;
+  b.onclick=()=>{laneView(v);paint()};buttons.append(b);
+ }
+ viewBar.append(unit,buttons);live.append(plot,key,readout);
+ engine.append(top,message,summary,viewBar,live,lanes,rates);laneView(mode);
+ function traces(){
+  if(live.hidden||document.hidden||selectedPage!=='science')return;
+  const end=lastEnd=Math.max(Date.now(),stream.at(-1)?.ms||0);
+  const list=stream.filter(r=>r.ms>=end-60000),single=mode==='lines';
+  const ids=[...new Set(list.flatMap(r=>Object.keys(r).filter(k=>k.startsWith('slot')).map(k=>Number(k.slice(4)))))].sort((a,b)=>a-b);
+  const defs=single?ids.map(id=>['slot'+id,'Lane '+id,'tok/s']):workload;
+  if(defs.length&&defs.every(([k])=>excluded.has(k)))excluded.delete(defs[0][0]);
+  const chosen=defs.filter(([k])=>!excluded.has(k));
+  const maxFor=k=>Math.max(0,...list.map(r=>r[k]).filter(perfNumber));
+  const peak=Math.max(1,...chosen.map(([k])=>maxFor(k)));
+  const laneMax=4*Math.ceil(peak/4),levels={};
+  for(const [k] of defs)levels[k]=single?laneMax:Math.max(1,maxFor(k),k==='active'?maxFor('capacity'):0);
+  const lines=defs.map(([k,label,u],i)=>[k,palette[i%palette.length],label,u]);
+  const visible=lines.filter(([k])=>!excluded.has(k));
+  // Draw active traces over the shared zero baseline for idle lanes.
+  visible.sort(([a],[b])=>maxFor(a)-maxFor(b));
+  const points=list.map(r=>{
+   const row={at:r.at};
+   for(const [k] of visible)if(perfNumber(r[k]))row[k]=single?r[k]:100*r[k]/levels[k];
+   return row;
+  });
+  chart(plot.id,points,visible,single?laneMax:100,end);
+  shown=list;
+  const signature=JSON.stringify([mode,defs]);
+  if(signature!==lastLegend){
+   lastLegend=signature;key.replaceChildren();
+   for(const [k,c,label] of lines){
+    const b=node('button','');b.type='button';b.dataset.trace=k;b.style.setProperty('--ink',c);
+    b.append(node('i',''),node('span',label),node('b',''));
+    b.onclick=()=>{
+     if(excluded.has(k))excluded.delete(k);
+     else if(lines.some(([id])=>id!==k&&!excluded.has(id)))excluded.add(k);
+     traces();
+    };
+    key.append(b);
+   }
+  }
+  const stale=!list.length||end-list.at(-1).ms>8000;
+  if(pinnedAt!=null&&(!list.length||pinnedAt<list[0].ms))pinnedAt=null;
+  const chosenRow=pinnedAt==null?(stale?null:list.at(-1)):list.find(r=>r.ms===pinnedAt);
+  const labels=[];
+  for(const [i,[k,c,label,u]] of lines.entries()){
+   const b=key.children[i],on=!excluded.has(k),v=chosenRow?.[k];
+   const value=perfNumber(v)?fmt(v)+(['tok/s','GiB','W'].includes(u)?' '+u:''):'—';
+   b.setAttribute('aria-pressed',String(on));
+   b.lastChild.textContent=value;
+   b.title=label+' · '+(on?'Hide':'Show')+' · scale 0–'+fmt(levels[k])+' '+u;
+   if(on)labels.push(label+' '+value);
+  }
+  plot.setAttribute('aria-label',(single?'Lane speeds':'Workload')+' · 60 s · '+labels.join(' · '));
+  plot.dataset.points=String(list.length);plot.dataset.traces=String(visible.length);
+  const lead=pinnedAt!=null?when(pinnedAt):stale?'Waiting for feed':'Now';
+  readout.textContent=lead+'  ·  '+(single?'Shared tok/s scale':'Each line uses its own scale. Active lanes use capacity. Requests show the change per sample.')+
+   (list.length===1?'  Collecting the next reading…':'');
+  if(pinnedAt!=null&&chosenRow){
+   const ctx=plot.getContext('2d'),x=34+(plot.clientWidth-44)*(1-(end-pinnedAt)/60000);
+   ctx.save();ctx.strokeStyle='#b7d1ed';ctx.lineWidth=1;ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(x,10);ctx.lineTo(x,plot.clientHeight-20);ctx.stroke();ctx.restore();
+  }
+ }
+ function inspectLive(e){
+  if(!shown.length)return;
+  const r=plot.getBoundingClientRect(),at=lastEnd-60000+60000*(e.clientX-r.left-34)/Math.max(1,r.width-44);
+  const row=shown.reduce((a,b)=>Math.abs(a.ms-at)<=Math.abs(b.ms-at)?a:b);
+  const target=Math.abs(row.ms-at)<3000?row.ms:null;
+  if(target!==pinnedAt){pinnedAt=target;traces()}
+ }
+ plot.onpointermove=inspectLive;plot.onclick=inspectLive;
+ plot.onpointerleave=()=>{if(pinnedAt!=null){pinnedAt=null;traces()}};
+ plot.onkeydown=e=>{
+  if(!shown.length)return;
+  const cur=pinnedAt==null?shown.length-1:shown.findIndex(r=>r.ms===pinnedAt);
+  const ops={ArrowLeft:Math.max(0,cur-1),ArrowRight:Math.min(shown.length-1,cur+1),Home:0,End:-1,Escape:-1};
+  if(!Object.hasOwn(ops,e.key))return;
+  e.preventDefault();pinnedAt=shown[ops[e.key]]?.ms??null;traces();
+ };
+ new ResizeObserver(()=>{if(plot.clientWidth>0)traces()}).observe(plot);
  apps.append(node('h3','Local AI applications'),node('p','Windows process groups and memory usage. An open app alone does not establish active inference.','note'),processList);
  activity.body.append(engine);
  const historyRefresh=mountTokenChart(activity.body);
@@ -2147,13 +2282,13 @@ function initAIWork(){
    return;
   }
   if(selectedPage!=='science'||activity.body.hidden)return;
-  historyRefresh();
+  historyRefresh();traces();
   processList.replaceChildren(rows.length?table(['Application','Processes','CPU','Memory'],rows):node('p',perfFresh(latest?.system,5000)?'No recognized AI applications in this sample.':'Windows counters unavailable.','note'));
   const e=sample,ok=e?.available&&Date.now()-e.sampled_at_ms<8000;
   if(!ok){
    title.textContent='Local inference';state.textContent=e?.stale?'Stale sample':'No live feed';
    message.textContent='Connect a local engine sampler to see per-lane speeds and queue depth. Windows process readings are shown separately.';
-   summary.replaceChildren();lanes.replaceChildren();rates.replaceChildren();viewBar.hidden=true;return;
+   summary.replaceChildren();lanes.replaceChildren();rates.replaceChildren();viewBar.hidden=!stream.length;return;
   }
   title.textContent=[e.service?.toUpperCase(),e.model].filter(Boolean).join(' · ')||'Local inference';
   state.textContent='Sampled '+when(e.sampled_at_ms);
@@ -2170,17 +2305,17 @@ function initAIWork(){
    const block=node('div','');block.append(node('span',k,'note'),node('strong',v));return block;
   }));
   viewBar.hidden=false;
-  const liveValue=v=>v.is_processing?v.tok_s:v.state==='idle'?0:null;
+  const liveValue=currentRate;
   const maxRate=Math.max(1,...e.slots.map(v=>liveValue(v)||0));
   const colors=['#36e0ff','#58eda4','#ffae50','#c092ff','#ff6888','#69a0ff'];
-  rates.replaceChildren(...e.slots.map((v,i)=>{
+  if(!rates.hidden)rates.replaceChildren(...e.slots.map((v,i)=>{
    const rate=liveValue(v),row=node('div','','mgr-lane'),track=node('div','','mgr-track'),bar=node('i','');
    bar.style.width=(perfNumber(rate)?rate/maxRate*100:0)+'%';bar.style.setProperty('--series',colors[i%colors.length]);track.append(bar);
    row.append(node('span','Lane '+fmt(v.id)),track,node('strong',perfNumber(rate)?fmt(rate)+' tok/s':v.is_processing?'Measuring':'—'));
    row.title=(v.state||'Unknown')+' · shared scale up to '+fmt(maxRate)+' tok/s';return row;
   }));
-  if(!e.slots.length)rates.append(node('p','No individual lane readings supplied.','note'));
-  lanes.replaceChildren(...e.slots.map(lane=>{
+  if(!rates.hidden&&!e.slots.length)rates.append(node('p','No individual lane readings supplied.','note'));
+  if(!lanes.hidden)lanes.replaceChildren(...e.slots.map(lane=>{
    const box=node('div','','ai-lane');
    const mode=lane.is_processing?(lane.state==='unknown'?'Processing':lane.state):lane.state==='idle'?'Idle':lane.state;
    box.append(node('strong','Lane '+fmt(lane.id)+' · '+(mode||'Unknown')));
@@ -2210,6 +2345,7 @@ function initAIWork(){
   try{
    const r=await fetch('/api/ai/activity',{cache:'no-store',signal:AbortSignal.timeout(3500)});
    sample=r.ok?await r.json():null;
+   remember(sample);
    if(sample?.available&&sample.sampled_at_ms!==lastEvent){
     lastEvent=sample.sampled_at_ms;
     const active=sample.slots.filter(x=>x.is_processing).map(x=>'Lane '+fmt(x.id)+' · '+fmt(x.tok_s)+' tok/s');
@@ -2620,7 +2756,7 @@ function initWin11Sidebar(){
   details:['Details','<svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h14v12H3zM3 8h14M3 12h14M8 4v12"/></svg>'],
   services:['Services','<svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2h4l1 3 3-1 2 4-2 2 2 2-2 4-3-1-1 3H8l-1-3-3 1-2-4 2-2-2-2 2-4 3 1zM13 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg>'],
   startup:['Startup apps','<svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M10 2v8M5.5 4.8a7 7 0 1 0 9 0"/></svg>'],
-  hardware:['CPU-Z · Specs','<svg viewBox="0 0 20 20" width="17" height="17"><rect x="5" y="5" width="10" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="7.6" y="7.6" width="4.8" height="4.8" fill="currentColor" opacity=".8"/><path d="M7.5 2v3M12.5 2v3M7.5 15v3M12.5 15v3M2 7.5h3M2 12.5h3M15 7.5h3M15 12.5h3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>'],
+  hardware:['PC-Z Specs','<svg viewBox="0 0 20 20" width="17" height="17"><rect x="5" y="5" width="10" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="7.6" y="7.6" width="4.8" height="4.8" fill="currentColor" opacity=".8"/><path d="M7.5 2v3M12.5 2v3M7.5 15v3M12.5 15v3M2 7.5h3M2 12.5h3M15 7.5h3M15 12.5h3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>'],
   sensors:['Thermals · Sensors','<svg viewBox="0 0 20 20" width="17" height="17"><path d="M10 2.5a2.3 2.3 0 0 0-2.3 2.3v6.6a3.8 3.8 0 1 0 4.6 0V4.8A2.3 2.3 0 0 0 10 2.5Z" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="10" cy="14.2" r="1.7" fill="currentColor"/><path d="M10 7.2v5.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>'],
   tuning:['Tuner & Fans','<svg viewBox="0 0 20 20" width="17" height="17"><path d="M4 5h12M4 10h12M4 15h12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="8" cy="5" r="2" fill="#0d131f" stroke="currentColor" stroke-width="1.6"/><circle cx="13" cy="10" r="2" fill="#0d131f" stroke="currentColor" stroke-width="1.6"/><circle cx="7" cy="15" r="2" fill="#0d131f" stroke="currentColor" stroke-width="1.6"/></svg>'],
   lighting:['Lighting Studio','<svg viewBox="0 0 20 20" width="17" height="17"><polygon points="10,2 17.5,7.5 14.6,16.5 5.4,16.5 2.5,7.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10 5.5 L12.6 10 L9.4 10.6 L11.4 14.8 L7.6 10 L10.3 9.4 Z" fill="currentColor"/></svg>'],
@@ -2666,7 +2802,8 @@ function initWin11Sidebar(){
   });
  }
  document.querySelectorAll('.vital-chip[data-jump]').forEach(chip=>{
-  chip.onclick=()=>{setGraphOnly(false);selectPage(chip.dataset.jump)};
+  chip.onclick=()=>{
+   if(!data)return;setGraphOnly(false);selectPage(chip.dataset.jump)};
  });
 }
 
@@ -3274,7 +3411,7 @@ function fallbackRoute(text){
  if(has('open users','show users'))return nav('users','Users');
  if(has('process details','open details'))return nav('details','Details');
  if(has('process'))return nav('processes','Processes');
- if(has('spec','cpu-z','cpu z','hardware'))return nav('hardware','CPU-Z · Specs');
+ if(has('spec','pc-z','pc z','cpu-z','cpu z','hardware'))return nav('hardware','PC-Z Specs');
  if(has('sensor','thermal','temperature'))return nav('sensors','Thermals · Sensors');
  if(has('tuner','fan'))return nav('tuning','Tuner & Fans');
  if(has('lighting','rgb'))return nav('lighting','Lighting Studio');

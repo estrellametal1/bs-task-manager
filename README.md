@@ -3,7 +3,7 @@
 **A zero-install, zero-cloud Windows hardware dashboard with a soul.**
 BrainSlayer OS · DNAi Task Manager Suite · EMP Software (Estrella Metal Productions)
 
-**0.13.3 hardware control candidate** · [Changes and qualification](CHANGELOG.md)
+**0.13.4 hardware control candidate** · [Changes and qualification](CHANGELOG.md)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-ff5533)]()
 
 [![License](https://img.shields.io/badge/license-MIT-a9b5c5)](LICENSE)
@@ -131,7 +131,9 @@ See [LICENSE](LICENSE).
 
 ## Work & Agents
 
-Choose Output, Speed or Combined bars and a window of 1 hour, 24 hours, 7, 14, 30 or 90 days. The chart includes the current partial interval. Hover, tap or use the arrow keys on the chart to inspect a bar. Click Expand for more space. Each browser remembers the last range and metric. Live lanes show context use, generation, draft acceptance and time to first token when reported.
+Workload and Lane lines use the Performance chart. The last 60 seconds move left with new readings at the right. Workload plots active lanes against capacity and other metrics against their visible maxima. New requests are differences between successive counts. Toggle individual traces, including free VRAM and GPU power. Lane lines share one tok/s scale. A break longer than five seconds leaves a gap. This live series stays in the window.
+
+Choose Output, Speed, Lines or Combined bars and a window of 1 hour, 24 hours, 7, 14, 30 or 90 days. The chart includes the current partial interval. Hover, tap or use the arrow keys on the chart to inspect a bar. Click Expand for more space. Each browser remembers the last range and metric. Live lanes show context use, generation, draft acceptance and time to first token when reported.
 
 Choose Lane bars to compare the current speeds of individual lanes on one tok/s scale. Combined bars groups peak active lanes, average active decode rate, peak queue and observed new requests. Each color scales to its own maximum in the selected range. Select a color to hide or show it. Inspect a time interval for raw values. Requests are the increase between consecutive readings up to five seconds apart. Gaps, resets and earlier versions cannot supply missing values. A dash indicates no observation.
 

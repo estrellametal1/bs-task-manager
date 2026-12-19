@@ -31,8 +31,8 @@ from ai_history import History
 from system_metrics import SystemMetrics, read_ai_activity
 
 APPLICATION_ID = "DEUS_TASK_MANAGER_PORTABLE"
-BUILD_ID = "DEUS_TM_0133_20261218"
-VERSION = "0.13.3"
+BUILD_ID = "DEUS_TM_0134_20261218"
+VERSION = "0.13.4"
 HERE = Path(__file__).resolve().parent
 ASSETS = {"index.html": "text/html; charset=utf-8",
           "suite.js": "text/javascript; charset=utf-8",
@@ -99,7 +99,12 @@ class Runtime:
     def __init__(self, data_dir):
         self.data_dir = Path(data_dir).expanduser().resolve()
         self.data_dir.mkdir(parents=True, exist_ok=True)
-        self.telemetry = PortableTelemetry(DEFAULT_CONFIG)
+        # The validated file feed is inexpensive. Keep it well inside the five-second
+        # freshness limit without increasing the WMI query rate.
+        config = dict(DEFAULT_CONFIG)
+        if os.environ.get("BS_TM_CPU_SENSOR_DIR"):
+            config["sensor_poll_seconds"] = 1
+        self.telemetry = PortableTelemetry(config)
         self.system = SystemMetrics()
         self.app_token = secrets.token_urlsafe(32)
         self.asset_pins = asset_hashes()

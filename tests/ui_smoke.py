@@ -87,6 +87,36 @@ def run():
         page.locator("#tab-science").click()
         page.locator(".tm-col.tm-missing").first.wait_for(state="attached")
         assert page.locator(".tm-col").count()==14
+        # Use the actual Performance canvas renderer and a controlled clock.
+        # A point must move left at 1/60 plot width per second. A feed outage
+        # splits the stroke. No synthetic observation is added to live data.
+        motion = page.evaluate("""() => {
+            const c=document.createElement('canvas');
+            c.id='test-time-axis';c.style.cssText='width:644px;height:180px;position:fixed';
+            document.body.append(c);
+            try{
+                const ctx=c.getContext('2d'),out=[];
+                const at=1700000000000;
+                const samples=[-12000,-10000,-2000,0].map((age,i)=>({at:new Date(at+age).toISOString(),v:10*(i+1)}));
+                const move=ctx.moveTo.bind(ctx),line=ctx.lineTo.bind(ctx),arc=ctx.arc.bind(ctx);
+                ctx.moveTo=(x,y)=>{if(Math.abs(ctx.lineWidth-1.85)<0.001)out.push(['M',x]);move(x,y)};
+                ctx.lineTo=(x,y)=>{if(Math.abs(ctx.lineWidth-1.85)<0.001)out.push(['L',x]);line(x,y)};
+                ctx.arc=(x,...rest)=>{out.push(['tip',x]);arc(x,...rest)};
+                chart(c.id,samples,[['v','#36e0ff']],100,at);
+                const first=out.splice(0);
+                chart(c.id,samples,[['v','#36e0ff']],100,at+2000);
+                return [first,out];
+            }finally{c.remove()}
+        }""")
+        assert [op for op,x in motion[0]]==['M','L','M','L','tip'],motion
+        assert abs(motion[0][-1][1]-634)<.01,motion
+        assert all(abs(a[1]-b[1]-20)<.01 for a,b in zip(*motion)),motion
+        page.locator("#wa-trend").wait_for()
+        page.wait_for_function("()=>+document.querySelector('#wa-trend').dataset.points>0")
+        assert page.locator('#wa-trend').get_attribute('data-traces')=='4'
+        page.locator('button[data-view=lines]').click()
+        assert page.locator('#wa-trend').get_attribute('data-traces')=='1'
+        page.locator('button[data-view=cards]').click()
         page.locator(".tm-full").first.wait_for()
         assert "77% drafts accepted" in page.locator(".tm-lane-rate").inner_text()
         assert page.locator(".tm-col.tm-high").count()==1
@@ -111,7 +141,10 @@ def run():
         page.locator(".tm-switch button[data-value=output]").click()
         page.get_by_role("button",name="Lane bars",exact=True).click()
         page.locator(".mgr-lane").first.wait_for()
-        page.locator('button[data-value="compare"]').click()
+        page.locator('button[data-value=curves]').click()
+        assert page.locator('.wa-curves path').count()==4
+        page.locator('button[data-value=compare]').click()
+        assert page.locator('.wa-curves').count()==0
         page.wait_for_function("()=>document.querySelectorAll('.mgr-bar').length===56")
         assert page.locator('.mgr-bar[data-key=queued][data-raw="0"]').count()==4
         assert page.locator('.mgr-bar.mgr-absent').count()==3
@@ -126,6 +159,9 @@ def run():
         page.locator(".mgr-key button[data-series=queued]").click()
         if os.environ.get("BS_FIXTURE_IMAGE"):
             page.locator("#tm-history").screenshot(path=os.environ["BS_FIXTURE_IMAGE"], type="jpeg",quality=85)
+        page.locator("#tab-hardware").click()
+        assert "PC-Z Specs" in page.locator('#tab-hardware').inner_text()
+        assert page.locator('#hardware-page h2').first.text_content().strip() == 'PC-Z Specs',page.locator('#hardware-page').inner_text()[:90]
         page.locator("#tab-startup").click()
         page.get_by_role("button",name="Disable Sample application").wait_for()
         assert page.locator("#startup-list .startup-entry").count()==3
