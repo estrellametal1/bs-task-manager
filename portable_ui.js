@@ -28,7 +28,8 @@
    if(!response.ok||health.application_id!=='DEUS_TASK_MANAGER_PORTABLE')throw Error('Application identity changed');
    const result=await fetch('/api/app/exit',{method:'POST',headers:{'Content-Type':'application/json','X-Deus-App-Token':health.app_token},body:'{}'});
    if(!result.ok)throw Error('Exit request was not accepted');
-   value.textContent='Task Manager is stopping. You can close this window.';
+   const receipt=await result.json();
+   value.textContent=receipt.controller_released?'Task Manager is stopping. You can close this window.':'Controller release unconfirmed. Verify fan policy, clocks and power in the vendor utility.';
   }catch(error){value.textContent=error.message;stop.disabled=false}};
   box.append(label,value,stop);settings.append(box);
  }

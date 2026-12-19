@@ -183,8 +183,34 @@ class GPUControl:
         threading.Thread(target=completion, daemon=True).start()
         return {"state": "WAITING_FOR_WINDOWS", "note": "Enable does not change settings"}
 
+    def close(self, timeout=12):
+        """Let the broker restore owned settings before its parent goes away."""
+        with self.command_lock:
+            self.stop.set()
+            directory = self.directory
+            if not directory:
+                return True
+            atomic(directory/"STOP", {"at": time.time()})
+            atomic(directory/"CANCEL", {"requested_at": time.time()})
+        deadline = time.monotonic()+timeout
+        while True:
+            try:
+                status = json.loads((directory/"STATUS.json").read_bytes())
+                if status.get("state") == "STOPPED" and (directory/"CLOSED.json").is_file():
+                    return True
+                if status.get("state") == "RECOVERY_REQUIRED" and status.get("final"):
+                    return False
+            except (OSError, ValueError):
+                if self.enable_error and not (directory/"REQUEST.json").exists():
+                    return True
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(.1)
+
     def request(self, value):
         with self.command_lock:
+            if self.stop.is_set():
+                raise ValueError("Controller shutting down")
             return self._request(value)
 
     def _request(self, value):

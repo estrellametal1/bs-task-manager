@@ -117,7 +117,8 @@ class Runtime:
                 self.ancilla.stop()
             except Exception:
                 pass
-        self.gpu.stop.set()
+        if not self.gpu.stop.is_set():
+            self.gpu.close()
         self.telemetry.stop.set()
         self.system.stop.set()
         deadline = time.monotonic() + 30
@@ -383,7 +384,12 @@ def handler_for(runtime, port):
                     except ValueError:
                         self._reply(400, {"error": "Invalid exit request"})
                         return
-                self._reply(200, {"stopping": True, "application_id": APPLICATION_ID, "pid": os.getpid()})
+                try:
+                    released = runtime.gpu.close()
+                except OSError:
+                    released = False
+                self._reply(200, {"stopping": True, "controller_released": released,
+                                  "application_id": APPLICATION_ID, "pid": os.getpid()})
                 threading.Thread(target=self.server.shutdown, daemon=True, name="Deus-app-exit").start()
                 return
             if self.path in {"/api/ancilla/command", "/api/ancilla/voice", "/api/ancilla/roar"}:

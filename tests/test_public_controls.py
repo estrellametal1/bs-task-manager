@@ -47,6 +47,22 @@ class Controls(unittest.TestCase):
         with self.assertRaises(ValueError):
             c.select("a")
 
+    def test_exit_requires_final_receipt(self):
+        with tempfile.TemporaryDirectory() as root:
+            c = gpu_control.GPUControl()
+            c.directory = Path(root)
+            status = c.directory/"STATUS.json"
+            status.write_text('{"state":"READY"}')
+            self.assertFalse(c.close(timeout=0))
+            self.assertTrue((c.directory/"STOP").exists())
+            self.assertTrue((c.directory/"CANCEL").exists())
+            with self.assertRaises(ValueError):
+                c.request({"action":"enable"})
+            status.write_text('{"state":"STOPPED"}')
+            self.assertFalse(c.close(timeout=0))
+            (c.directory/"CLOSED.json").write_text("{}")
+            self.assertTrue(c.close(timeout=0))
+
     def test_unfinished_session_is_per_gpu(self):
         with tempfile.TemporaryDirectory() as root:
             d = Path(root)/"session_test"

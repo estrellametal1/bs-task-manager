@@ -104,7 +104,7 @@ def ensure_server(port, data_dir):
         )
     data_dir.mkdir(parents=True, exist_ok=True)
     log = data_dir / "server.log"
-    # The read-only server is a separate process so its lifetime is independent
+    # The local server is a separate process so its lifetime is independent
     # of the launcher. Its exact PID/build/executable are verified below.
     with log.open("ab", buffering=0) as output:
         child = subprocess.Popen(
@@ -153,10 +153,10 @@ def stop_server(port, data_dir):
         headers={"Content-Type": "application/json", "Origin": origin,
                  "X-Deus-App-Token": token}
     )
-    with HTTP.open(request, timeout=5) as response:
-        response.read(4096)
+    with HTTP.open(request, timeout=20) as response:
+        receipt = json.loads(response.read(4096))
     proc.wait(timeout=40)
-    return {"stopped": True, "pid": pid, "application_id": APPLICATION_ID, "build_id": BUILD_ID}
+    return {"stopped": True, "controller_released": receipt.get("controller_released"), "pid": pid, "application_id": APPLICATION_ID, "build_id": BUILD_ID}
 
 
 def open_window(url):

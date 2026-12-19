@@ -140,7 +140,8 @@ def tune(gpu, spec, directory, job, publish, *, go_cooling=False):
     plan = ([(cap, r) for r in range(REPEATS) for cap in candidates[r:]+candidates[:r]]
             if ai else [(off, r) for off in candidates for r in range(REPEATS)])
     def guard():
-        if time.monotonic()-started >= 360 or not parent_alive(spec) or (directory/"CANCEL").exists():
+        if (time.monotonic()-started >= 360 or not parent_alive(spec) or (directory/"CANCEL").exists()
+                or (directory/"STOP").exists()):
             raise RuntimeError("Tuning cancelled or 360-second budget exhausted")
         if competing_controller():
             raise RuntimeError("Competing GPU controller detected during tuning")
@@ -393,7 +394,7 @@ def serve_controller(gpu, spec, directory, publish):
     else:
         publish({"state": "READY", "elevated": True, "no_settings_applied": True})
     try:
-        while parent_alive(spec):
+        while parent_alive(spec) and not (directory/"STOP").exists():
             sample = gpu.probe()
             if spec.get("uuid") and sample.get("uuid") != spec["uuid"]:
                 # Never replay a previous device's settings against a different GPU.
@@ -428,7 +429,7 @@ def serve_controller(gpu, spec, directory, publish):
                          "reason": "Temperature guard" if unsafe else "Lost fan control" if lost else
                                    "Controller conflict" if conflict else "15-minute manual lease expired"})
             request = directory/"REQUEST.json"
-            if request.exists():
+            if request.exists() and not (directory/"STOP").exists():
                 job = json.loads(request.read_text(encoding="utf-8"))
                 if not isinstance(job.get("id"), str) or not re.fullmatch(r"[0-9a-f]{32}", job["id"]):
                     raise ValueError("Invalid deterministic command identifier")
@@ -543,7 +544,7 @@ def serve_controller(gpu, spec, directory, publish):
             atomic(directory/"CLOSED.json", {"id": last_id, "numeric_restored": bool(owned or upper_stock),
                                              "firmware_fans_restored": bool(touched_fans or upper_stock)})
         except Exception as error:
-            publish({"state": "RECOVERY_REQUIRED", "error": str(error)})
+            publish({"state": "RECOVERY_REQUIRED", "final": True, "error": str(error)})
             raise
         go, manual_deadline = False, None
         publish({"state": "CONTROLLER_FAILED" if failure else "STOPPED", "error": failure,
