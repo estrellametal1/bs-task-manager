@@ -230,7 +230,7 @@ def read_ai_activity():
     slots = data.get("slots")
     for lane in (slots[:64] if isinstance(slots, list) else []):
         if isinstance(lane, dict):
-            row = {k: number(lane.get(k)) for k in ("id", "tok_s", "generated", "ctx_used", "n_ctx", "ttft_s")}
+            row = {k: number(lane.get(k)) for k in ("id", "tok_s", "generated", "ctx_used", "n_ctx", "ttft_s", "draft_accept_pct")}
             row.update(state=text(lane.get("state")), is_processing=lane.get("is_processing") is True)
             info["slots"].append(row)
     return info

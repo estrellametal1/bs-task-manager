@@ -26,11 +26,12 @@ from gpu_control import GPUControl
 from boards import board_fans
 from platform_review import Review
 from startup_apps import StartupApps
+from ai_history import History
 from system_metrics import SystemMetrics, read_ai_activity
 
 APPLICATION_ID = "DEUS_TASK_MANAGER_PORTABLE"
-BUILD_ID = "DEUS_TM_0131_20261218"
-VERSION = "0.13.1"
+BUILD_ID = "DEUS_TM_0132_20261218"
+VERSION = "0.13.2"
 HERE = Path(__file__).resolve().parent
 ASSETS = {"index.html": "text/html; charset=utf-8",
           "suite.js": "text/javascript; charset=utf-8",
@@ -105,6 +106,7 @@ class Runtime:
         self.gpu = GPUControl()
         self.review = Review(self.data_dir)
         self.startup = StartupApps()
+        self.ai_history = History()
         self.fans = board_fans(self.data_dir)
         self.ancilla, self.ancilla_note = build_ancilla(self.gpu, self.fans)
 
@@ -112,8 +114,10 @@ class Runtime:
         self.telemetry.start()
         self.gpu.start()
         self.system.start()
+        self.ai_history.start(read_ai_activity)
 
     def stop(self):
+        self.ai_history.stop.set()
         if self.ancilla is not None:
             try:
                 self.ancilla.stop()
@@ -255,6 +259,9 @@ def handler_for(runtime, port):
                 self._reply(200, runtime.health())
             elif route == "/api/status":
                 self._reply(200, runtime.snapshot())
+            elif route.startswith("/api/ai/history/"):
+                result = runtime.ai_history.series(route.rsplit("/", 1)[1] if route.count("/") == 4 else "")
+                self._reply(400 if "error" in result else 200, result)
             elif route == "/api/ai/activity":
                 self._reply(200, read_ai_activity())
                 return

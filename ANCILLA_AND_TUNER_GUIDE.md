@@ -1,4 +1,4 @@
-# BS Task Manager 0.13.1 — Ancilla AI & Tuner Quick-Start Guide
+# BS Task Manager 0.13.2 — Ancilla AI & Tuner Quick-Start Guide
 
 **Local Windows x64 monitoring with optional GPU and motherboard controls.**
 BrainSlayer OS · DNAi Task Manager Suite · EMP Software (Estrella Metal Productions)
@@ -186,3 +186,7 @@ CPU ratio, CPU voltage, memory voltage, frequency, timings and XMP changes requi
 ## Startup apps
 
 Use the sidebar to review sign-in entries. Choose **Disable** to prevent an existing desktop entry from starting at a future sign-in, or **Enable** to restore it. Computer-wide changes affect other users. Choose **Settings** for packaged apps. Select **Refresh** after making changes outside this app. A readback confirms the saved flag only. It cannot guarantee that a future login will run the app or that separate scheduled tasks will respect that flag.
+
+## Checking the effect of a tuning change
+
+Open **Work & Agents**. Record the GPU power, free VRAM, draft acceptance, lane count and remaining context. Switch **Token history** to **Speed** to inspect active averages and sampled peaks. Compare the same model, prompt, cache state and task before attributing a speed change to clocks. **Output** shows volume. Day totals can include other Hermes routes. Minute and hour estimates use live local samples only. Hatched gaps mean missing data.

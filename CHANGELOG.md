@@ -1,3 +1,11 @@
+# BS Task Manager 0.13.2 candidate
+
+- Added an interactive output and decode speed chart to Work & Agents. Six ranges cover the latest hour through 90 days. Arrow keys, tap, hover and an expanded view support close inspection.
+- Display daily Hermes output totals when available. Label estimates and distinguish gaps, observed zero and partial intervals. Both formats share deduplicated minute history while running.
+- Show GPU power and available VRAM alongside live lanes. Show context use, output, time to first token and draft acceptance when supplied by the engine.
+- Removed the unavailable science archive shortcut from the portable and installed dashboards.
+- The hardware qualifications and limitations in 0.13.1 continue to apply. No tuning defaults have changed.
+
 # BS Task Manager 0.13.1 candidate
 
 - Added a Startup apps page to portable and installed builds. It lists user and computer Run entries, 32-bit machine entries, Startup folders and per-user packaged task records.

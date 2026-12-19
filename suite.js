@@ -1658,6 +1658,191 @@ function drawSystem(d){
 }
 render=function(d){originalRender(d);drawSystem(d);drawScience(d);window.drawAIWork?.();drawPerformance(d);drawInventory(d);drawSensors(d);drawFabric(d);if(typeof updateTopbarAndLighting==='function')updateTopbarAndLighting(d);if(d.closure_audit?.verified){$('headline').textContent='CG closure complete · audited';$('state').textContent='Verified complete · recoupling not started';$('coordinator').textContent='Scientific workers exited successfully. The dashboard does not run CEC.'}};
 // CPU counters describe local processes. Inference rates come only from a fresh engine sample.
+// Token history is independent of the live refresh. Never turn a missing reading into zero.
+function mountTokenChart(parent){
+ const panel=node('section','','panel tm-history');panel.id='tm-history';
+ const head=node('div','','tm-head'),names=node('div','','tm-title');
+ const heading=node('h3','Token history'),source=node('span','','tm-src');
+ names.append(heading,source);
+ const choices=node('div','','tm-controls'),ranges=node('div','','tm-switch'),metrics=node('div','','tm-switch');
+ ranges.role=metrics.role='group';
+ ranges.setAttribute('aria-label','Time range');metrics.setAttribute('aria-label','Chart metric');
+ const tags={'1h':'Last hour','24h':'Last 24 hours','7d':'Last week','14d':'Last two weeks','30d':'Last month (30 days)','90d':'Last 90 days'};
+ const saved=(k)=>{try{return localStorage.getItem('bs-history-'+k)}catch{return null}};
+ const save=(k,v)=>{try{localStorage.setItem('bs-history-'+k,v)}catch{}};
+ let span=Object.hasOwn(tags,saved('range'))?saved('range'):'14d';
+ let speed=saved('metric')==='speed',data=null,next=0,serial=0,focus=-1,locked=false;
+ const status=node('div','','tm-status');status.setAttribute('role','status');
+ const stats=node('div','','tm-stats'),plot=node('div','','tm-plot');
+ const axis=node('div','','tm-axis'),grid=node('div','','tm-grid'),bars=node('div','','tm-bars');
+ const xaxis=node('div','','tm-xaxis'),cursor=node('div','','tm-cursor');
+ const empty=node('div','','tm-empty'),legend=node('div','','tm-legend');
+ const detail=node('div','','tm-detail'),tools=node('div','','tm-tools');
+ const expand=node('button','Expand','tm-expand');expand.type='button';expand.title='Enlarge the chart. Escape restores the dashboard.';
+ function zoom(on){
+  panel.classList.toggle('tm-expanded',on);expand.textContent=on?'Restore':'Expand';
+  expand.setAttribute('aria-pressed',String(on));panel.scrollIntoView({block:'nearest'});
+ }
+ expand.onclick=()=>zoom(!panel.classList.contains('tm-expanded'));
+ panel.addEventListener('keydown',ev=>{if(ev.key==='Escape'){locked=false;zoom(false);expand.focus()}});
+ function group(target,items,change){
+  for(const [key,text,title] of items){
+   const btn=node('button',text);btn.type='button';btn.dataset.value=key;btn.title=title;
+   btn.setAttribute('aria-label',title);btn.onclick=()=>change(key);target.append(btn);
+  }
+ }
+ group(ranges,Object.entries(tags).map(([k,v])=>[k,k.toUpperCase(),v]),v=>{
+  if(v===span&&data)return;
+  span=v;save('range',span);data=null;focus=-1;locked=false;select();reset();refresh(true);
+ });
+ group(metrics,[['output','Output','Output tokens'],['speed','Speed','Active decode speed']],v=>{
+  speed=v==='speed';save('metric',v);locked=false;focus=-1;select();if(data)draw();
+ });
+ function select(){
+  for(const b of ranges.children)b.setAttribute('aria-pressed',String(b.dataset.value===span));
+  for(const b of metrics.children)b.setAttribute('aria-pressed',String(b.dataset.value===(speed?'speed':'output')));
+  panel.classList.toggle('tm-speed',speed);
+ }
+ choices.append(metrics,ranges);tools.append(choices,expand);head.append(names,tools);
+ grid.append(bars,cursor,empty);plot.append(axis,grid,xaxis);
+ panel.append(head,stats,plot,detail,legend,status);parent.append(panel);select();
+ const nf=new Intl.NumberFormat(undefined,{maximumFractionDigits:1});
+ const compact=new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2});
+ const num=n=>nf.format(n),short=n=>compact.format(n);
+ function timestamp(t,full=false){
+  const opt=data.size===86400000?{month:'short',day:'numeric',timeZone:'UTC'}:
+   {hour:'2-digit',minute:'2-digit',hourCycle:'h23',...(full?{month:'short',day:'numeric',timeZoneName:'short'}:{})};
+  return new Date(t).toLocaleString(undefined,opt);
+ }
+ const getValue=b=>speed?b.mean:data.daily?b.output:b.estimated;
+ function caption(b){
+  const v=getValue(b);
+  if(speed)return Number.isFinite(v)?num(v)+' tok/s avg  ·  '+num(b.peak)+' peak':b.samples?'Idle · no active decode':'No samples';
+  if(!Number.isFinite(v))return data.daily?'No recorded total':'No measured interval';
+  return (data.daily?'':'≈ ')+num(v)+' tokens';
+ }
+ function explain(b){
+  if(speed)return num(b.active)+' active samples';
+  if(data.daily)return b===data.bars.at(-1)?'Today so far · UTC':'Daily total · UTC';
+  return num(b.seconds)+' s observed';
+ }
+ function inspect(i){
+  const b=data?.bars[i];if(!b)return;
+  if(focus>=0)bars.children[focus]?.classList.remove('is-current');
+  focus=i;const el=bars.children[i];el.classList.add('is-current');
+  cursor.style.left=((i+.5)*100/data.bars.length)+'%';
+  detail.replaceChildren(node('span',timestamp(b.at,true)),node('strong',caption(b)),node('span',explain(b)));
+  bars.setAttribute('aria-valuenow',String(i+1));
+  bars.setAttribute('aria-valuetext',timestamp(b.at,true)+' · '+caption(b)+' · '+explain(b));
+ }
+ bars.tabIndex=0;bars.role='slider';bars.setAttribute('aria-valuemin','1');
+ bars.setAttribute('aria-label','Inspect interval. Use arrow keys, Home or End.');
+ bars.onkeydown=e=>{
+  if(!data)return;
+  const last=data.bars.length-1;
+  const keys={ArrowRight:focus+1,ArrowUp:focus+1,ArrowLeft:focus-1,ArrowDown:focus-1,Home:0,End:last};
+  if(!Object.hasOwn(keys,e.key))return;
+  e.preventDefault();locked=true;inspect(Math.min(last,Math.max(0,keys[e.key])));
+ };
+ function hit(e){
+  const r=bars.getBoundingClientRect(),n=data.bars.length;
+  return Math.max(0,Math.min(n-1,Math.floor((e.clientX-r.left)/r.width*n)));
+ }
+ bars.onpointermove=e=>{if(data&&!locked&&e.pointerType!=='touch')inspect(hit(e))};
+ bars.onclick=e=>{if(data){const i=hit(e);locked=!(locked&&focus===i);inspect(i)}};
+ function stat(title,value,unit,tip){
+  const box=node('div','','tm-stat');if(tip)box.title=tip;
+  box.append(node('span',title),node('strong',value),node('small',unit));stats.append(box);
+ }
+ function reset(){
+  for(const x of [stats,bars,detail,axis,xaxis,legend])x.replaceChildren();
+  source.textContent='';cursor.hidden=true;empty.hidden=false;empty.textContent='Reading local counters…';
+  status.textContent='';bars.tabIndex=-1;
+ }
+ function draw(){
+  const list=data.bars,n=list.length,values=list.map(getValue);
+  const found=list.filter(b=>Number.isFinite(getValue(b)));
+  const measured=list.filter(b=>b.samples>0);
+  const recorded=speed?measured.length:found.length;
+  const total=found.reduce((s,b)=>s+getValue(b),0);
+  const active=found.reduce((s,b)=>s+b.active,0);
+  const avg=speed?found.reduce((s,b)=>s+b.mean*b.active,0)/(active||1):total/(found.length||1);
+  const top=found.reduce((best,b)=>!best||(speed?b.peak>best.peak:getValue(b)>getValue(best))?b:best,null);
+  const peak=top?(speed?top.peak:getValue(top)):0;
+  const daily=data.size===86400000;
+  const unit=daily?'days':span==='1h'?'minutes':'hours';
+  const exact=!speed&&data.daily;
+  source.textContent=exact?'Hermes · daily output':speed?'Local engine · active decode':'Local engine · estimated output';
+  stats.replaceChildren();
+  stat(speed?'Active average':exact?'Output tokens':'Estimated output',
+       found.length?(speed?num(avg):short(total)):'—',speed?'tok/s':'tokens',!speed&&found.length?num(total)+' tokens':'');
+  stat(speed?'Peak rate':'Busiest interval',top?(speed?num(peak):short(peak)):'—',top?timestamp(top.at):'',top?num(peak)+(speed?' tok/s':' tokens'):'');
+  stat('Intervals seen',recorded+' / '+n,unit);
+  const magnitude=10**Math.floor(Math.log10(Math.max(1,peak)/4));
+  const step=[1,2,2.5,5,10].find(k=>k*magnitude>=peak/4)||10;
+  const max=Math.max(4,4*step*magnitude);
+  axis.replaceChildren();xaxis.replaceChildren();bars.replaceChildren();
+  for(let j=4;j>=0;j--)axis.append(node('span',short(max*j/4)));
+  const ticks=n>=14?5:4;
+  for(let j=0;j<ticks;j++){
+   const idx=Math.round(j*(n-1)/(ticks-1)),label=node('span',timestamp(list[idx].at));
+   label.style.left=((idx+.5)*100/n)+'%';xaxis.append(label);
+  }
+  bars.tabIndex=0;bars.setAttribute('aria-valuemax',String(n));
+  bars.style.setProperty('--bars',n);bars.classList.toggle('tm-dense',n>=60);
+  list.forEach((b,i)=>{
+   const v=values[i],col=node('div','','tm-col');
+   col.setAttribute('aria-hidden','true');
+   if(Number.isFinite(v)){
+    const fill=node('i','','tm-fill');fill.style.height=(v/max*100)+'%';
+    col.classList.toggle('tm-high',b===top&&peak>0);
+    if(v>0)col.append(fill);else col.classList.add('tm-idle');
+    if(speed){const tick=node('b','','tm-peak');tick.style.bottom=(b.peak*100/max)+'%';col.append(tick)}
+   }else col.classList.add(speed&&b.samples?'tm-idle':'tm-missing');
+   bars.append(col);
+  });
+  cursor.hidden=recorded===0;empty.hidden=recorded>0;
+  empty.textContent=speed?'No speed readings in this range.':'Waiting for the first measured interval.';
+  if(focus<0||focus>=n)focus=top?list.indexOf(top):n-1;
+  inspect(focus);
+  legend.replaceChildren();
+  const key=(kind,label)=>{const k=node('span',label,kind);legend.append(k)};
+  key('tm-key-main',speed?'Active mean':exact?'Output':'Estimated tokens');
+  if(speed)key('tm-key-peak','Peak');
+  if(top&&peak>0)key('tm-key-top','Highest');
+  if(list.some(b=>speed?(b.samples>0&&!b.active):getValue(b)===0))key('tm-key-idle',speed?'Idle':'Zero');
+  key('tm-key-gap','No data');
+  legend.append(node('span',daily?'UTC days · today partial':'Local time · latest interval partial','tm-zone'));
+  status.textContent=data.storage_error?'Local history unavailable. Check local storage permissions.':
+    !speed&&data.daily_error?(data.daily?'Hermes unavailable. Showing the last recorded daily totals.':'Hermes daily totals unavailable. Showing local estimates only.'):
+    speed?'Mean excludes idle readings. Peaks are sampled across all active lanes.':
+    exact?'All Hermes routes. Input and separate reasoning counters are excluded.':
+    'Estimated from sampled decode rates. Only intervals up to five seconds apart count.';
+ }
+ async function refresh(force=false){
+  if(window.DEUS_READ_ONLY||(!force&&(document.hidden||selectedPage!=='science'||Date.now()<next)))return;
+  next=Date.now()+15000;
+  const id=++serial;
+  try{
+   const r=await fetch('/api/ai/history/'+span,{cache:'no-store',signal:AbortSignal.timeout(4500)});
+   if(!r.ok)throw Error('history unavailable');
+   const d=await r.json();if(id!==serial)return;
+   if(d.period!==span||!Array.isArray(d.bars)||!d.bars.length)throw Error('period');
+   if(!data&&!saved('range')&&span==='14d'&&!d.daily&&!d.daily_error){
+    span='1h';select();refresh(true);return;
+   }
+   if(data&&d.start!==data.start){focus=-1;locked=false}
+   data=d;draw();
+  }catch{
+   if(id!==serial)return;
+   if(!data){reset();empty.textContent='History unavailable'}
+   status.textContent=data?'Update failed. Showing the last successful reading.':'Waiting for a local history source.';
+  }
+ }
+ reset();if(window.DEUS_READ_ONLY)panel.hidden=true;
+ return refresh;
+}
+
 function initAIWork(){
  const work=$('science-page'),proof=$('evidence-page');
  const log=[];
@@ -1676,25 +1861,17 @@ function initAIWork(){
  }
  const activity=view(work,'Work & Agents','evidence','AI evidence');
  const evidence=view(proof,'AI evidence','science','Work & Agents');
- if(!document.querySelector('script[src="/portable_ui.js"]')){
-  const archive=node('button','Science archive');
-  archive.type='button';
-  archive.onclick=()=>{
-   const show=activity.old.hidden;
-   activity.old.hidden=!show;activity.body.hidden=show;
-   archive.textContent=show?'Live AI activity':'Science archive';
-   if(show&&latest)drawScience(latest);
-  };
-  activity.heading.append(archive);
- }
  const engine=node('section','','panel'),summary=node('div','','ai-stats'),lanes=node('div','','ai-lanes');
  const apps=node('section','','panel'),processList=node('div','','ai-scroll');
  const title=node('h3','Local inference'),state=node('span','','note');
  const top=node('div','','row');top.append(title,state);
  const message=node('p','','note');
+ engine.classList.add('tm-engine');
  engine.append(top,message,summary,lanes);
  apps.append(node('h3','Local AI applications'),node('p','Windows process groups and memory usage. An open app alone does not establish active inference.','note'),processList);
- activity.body.append(engine,apps);
+ activity.body.append(engine);
+ const historyRefresh=mountTokenChart(activity.body);
+ activity.body.append(apps);
  const info=node('p','','note'),events=node('div','','ai-scroll'),logPanel=node('section','','panel');
  logPanel.append(node('h3','Session observations'),info,events);
  evidence.body.append(logPanel);
@@ -1737,6 +1914,7 @@ function initAIWork(){
    return;
   }
   if(selectedPage!=='science'||activity.body.hidden)return;
+  historyRefresh();
   processList.replaceChildren(rows.length?table(['Application','Processes','CPU','Memory'],rows):node('p',perfFresh(latest?.system,5000)?'No recognized AI applications in this sample.':'Windows counters unavailable.','note'));
   const e=sample,ok=e?.available&&Date.now()-e.sampled_at_ms<8000;
   if(!ok){
@@ -1747,7 +1925,14 @@ function initAIWork(){
   title.textContent=[e.service?.toUpperCase(),e.model].filter(Boolean).join(' · ')||'Local inference';
   state.textContent='Sampled '+when(e.sampled_at_ms);
   message.textContent=e.loading?'Loading model':!e.loaded?'Model not loaded':e.active_slots>0?'Processing requests':e.active_slots===0?'Idle · no active lanes':'Activity unknown';
-  const values=[['Active lanes',fmt(e.active_slots)+' / '+fmt(e.slots_total)],['Decode',fmt(e.aggregate_decode_tok_s)+' tok/s'],['Queued',fmt(e.slots_queued)],['Requests',fmt(e.requests_total)]];
+  const liveRate=e.aggregate_decode_tok_s??(e.active_slots===0?0:null);
+  const values=[['Active lanes',fmt(e.active_slots)+' / '+fmt(e.slots_total)],['Decode',fmt(liveRate)+' tok/s'],['Queued',fmt(e.slots_queued)],['Requests',fmt(e.requests_total)]];
+  const gpu=latest?.hardware?.gpu;
+  if(gpu?.available&&perfFresh(gpu,16000)){
+   if(perfNumber(gpu.vram_total_bytes)&&perfNumber(gpu.vram_used_bytes)&&gpu.vram_total_bytes>0&&gpu.vram_used_bytes<=gpu.vram_total_bytes)
+    values.push(['Free VRAM',((gpu.vram_total_bytes-gpu.vram_used_bytes)/1073741824).toFixed(2)+' GiB']);
+   if(perfNumber(gpu.power_w))values.push(['GPU power',fmt(gpu.power_w)+' W']);
+  }
   summary.replaceChildren(...values.map(([k,v])=>{
    const block=node('div','');block.append(node('span',k,'note'),node('strong',v));return block;
   }));
@@ -1756,7 +1941,21 @@ function initAIWork(){
    const mode=lane.is_processing?(lane.state==='unknown'?'Processing':lane.state):lane.state==='idle'?'Idle':lane.state;
    box.append(node('strong','Lane '+fmt(lane.id)+' · '+(mode||'Unknown')));
    if(lane.is_processing){
-    box.append(node('div',fmt(lane.tok_s)+' tok/s'),node('div','Context '+fmt(lane.ctx_used)+' / '+fmt(lane.n_ctx),'note'));
+    box.classList.add('tm-lane-live');
+    const parts=[perfNumber(lane.tok_s)?fmt(lane.tok_s)+' tok/s':'Measuring'];
+    if(perfNumber(lane.generated))parts.push(fmt(lane.generated)+' generated');
+    if(perfNumber(lane.draft_accept_pct)&&lane.draft_accept_pct<=100&&lane.state==='decoding')
+     parts.push(fmt(lane.draft_accept_pct)+'% drafts accepted');
+    if(perfNumber(lane.ttft_s))parts.push(fmt(lane.ttft_s)+' s to first token');
+    box.append(node('div',parts.join(' · '),'tm-lane-rate'));
+   }else if(lane.state==='idle')box.append(node('div','No active request','tm-lane-note'));
+   if((lane.is_processing||lane.state==='idle')&&perfNumber(lane.ctx_used)&&perfNumber(lane.n_ctx)&&lane.n_ctx>0){
+    const pct=Math.min(100,Math.max(0,lane.ctx_used*100/lane.n_ctx));
+    const meter=node('div','','tm-lane-meter'+(pct>=95?' tm-full':pct>=80?' tm-near':''));
+    const fill=node('i','');fill.style.width=pct+'%';meter.append(fill);
+    const label=lane.is_processing?'Context '+fmt(pct)+'% · '+fmt(Math.max(0,lane.n_ctx-lane.ctx_used))+' tokens left':'Last context '+fmt(pct)+'% · '+fmt(lane.ctx_used)+' tokens';
+    meter.title=fmt(lane.ctx_used)+' / '+fmt(lane.n_ctx)+' tokens';
+    box.append(meter,node('div',label,'tm-lane-note'));
    }
    return box;
   }));

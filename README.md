@@ -3,7 +3,7 @@
 **A zero-install, zero-cloud Windows hardware dashboard with a soul.**
 BrainSlayer OS · DNAi Task Manager Suite · EMP Software (Estrella Metal Productions)
 
-**0.13.1 hardware control candidate** · [Changes and qualification](CHANGELOG.md)
+**0.13.2 hardware control candidate** · [Changes and qualification](CHANGELOG.md)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-ff5533)]()
 
 [![License](https://img.shields.io/badge/license-MIT-a9b5c5)](LICENSE)
@@ -120,6 +120,16 @@ the SHA-256 in `RELEASE_MANIFEST.json` if you want extra assurance.
 
 MIT — Copyright (c) 2024–2026 Estrella Metal Productions Software (EMP Software).
 See [LICENSE](LICENSE).
+
+## Work & Agents
+
+Choose Output or Speed and a window of 1 hour, 24 hours, 7, 14, 30 or 90 days. The chart includes the current partial interval. Hover, tap or use the arrow keys on the chart to inspect a bar. Click Expand for more space. Each browser remembers the last range and metric. Live lanes show context use, generation, draft acceptance and time to first token when reported.
+
+Daily output uses the existing Hermes aggregate output counters across all routes, in UTC. The app opens the local Hermes metrics database under HERMES_HOME (or ~/.hermes) read-only. It never opens session data or adds input and reasoning counters to the output total. Days without a counter remain blank. The adapter and telemetry sharing settings stay unchanged.
+
+Short windows and systems without daily counters show estimates from local decode rates while Task Manager and the feed run. The collector integrates adjacent samples up to five seconds apart. Local time labels identify minute and hour buckets. Longer ranges use UTC dates. Speed is the mean of active aggregate rate samples and the peak mark is the highest sampled rate. The count of observed intervals includes partial intervals. Missing observations are hatched. Idle intervals have a flat baseline.
+
+The only stored observations are aggregate counts, times, rates and estimated token totals. The two builds share up to 90 UTC dates in %LOCALAPPDATA%/DeusTaskManager/ai-history-v1.sqlite3. The collector runs inside the application without a scheduled task. No prompts, replies, model names, lane identifiers or GPU settings are stored in this database. The history remains after upgrading or uninstalling. To clear sampled history, exit all instances and remove that database. Hermes totals are independent.
 
 ## Optional Hermes activity feed
 

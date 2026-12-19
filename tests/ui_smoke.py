@@ -31,6 +31,19 @@ def run():
             name = req.url.split("localhost/")[1].split("?")[0]
             if name in ("suite.js", "suite.css", "index.html", "portable_ui.js"):
                 return route.fulfill(path=str(ROOT / name))
+            if name.startswith("api/ai/history/"):
+                period=name.rsplit("/",1)[1]
+                count={"1h":60,"24h":24,"7d":7,"14d":14,"30d":30,"90d":90}[period]
+                duration=60000 if period=="1h" else 3600000 if period=="24h" else 86400000
+                points=[dict(at=1797638400000-(count-1-i)*duration,output=None if i==0 else i*10000,
+                             mean=100+i if i else None,peak=120+i if i else 0,active=int(i>0),
+                             samples=2,seconds=2,estimated=i*60) for i in range(count)]
+                return route.fulfill(json=dict(period=period,size=duration,daily=duration==86400000,bars=points))
+            if name=="api/ai/activity":
+                import time
+                return route.fulfill(json=dict(available=True,sampled_at_ms=time.time()*1000,active_slots=1,
+                    slots_total=2,aggregate_decode_tok_s=250,slots=[dict(id=1,state="decoding",tok_s=250,
+                    is_processing=True,ctx_used=9500,n_ctx=10000,draft_accept_pct=77,generated=512,ttft_s=.5)]))
             if name == "api/startup":
                 return route.fulfill(json={"warnings":[],"items":[{"name":"Sample application","source":"Run",
                     "scope":"user","enabled":True,"id":"a"*32,"revision":"b"*32},
@@ -63,6 +76,31 @@ def run():
 
         page.route("**/*", respond)
         page.goto("http://localhost/index.html?nosplash=1&tab=tuning")
+        page.locator("#tab-science").click()
+        page.locator(".tm-col.tm-missing").first.wait_for(state="attached")
+        assert page.locator(".tm-col").count()==14
+        page.locator(".tm-full").first.wait_for()
+        assert "77% drafts accepted" in page.locator(".tm-lane-rate").inner_text()
+        assert page.locator(".tm-col.tm-high").count()==1
+        for span,n in [("1h",60),("24h",24),("7d",7),("30d",30),("90d",90),("14d",14)]:
+            page.locator(f'.tm-switch button[data-value="{span}"]').click()
+            page.wait_for_function("n=>document.querySelectorAll('.tm-col').length===n",arg=n)
+            assert page.locator(".tm-fill").count()==n-1
+        page.locator('.tm-switch button[data-value="speed"]').click()
+        assert page.locator(".tm-peak").count()==13
+        page.locator(".tm-bars").press("Home")
+        assert "Idle" in page.locator(".tm-detail").inner_text()
+        page.locator(".tm-bars").press("ArrowRight")
+        assert "101 tok/s" in page.locator(".tm-detail").inner_text()
+        page.locator(".tm-expand").click()
+        assert page.locator(".tm-expanded").count()==1
+        page.locator(".tm-expand").press("Escape")
+        assert page.locator(".tm-expanded").count()==0
+        for width in [1440,960,720,390]:
+            page.set_viewport_size(dict(width=width,height=800))
+            assert page.evaluate("['tm-history','science-page'].every(id=>{const e=document.getElementById(id);return e.scrollWidth<=e.clientWidth+1})")
+        page.set_viewport_size(dict(width=960,height=720))
+        page.locator(".tm-switch button[data-value=output]").click()
         page.locator("#tab-startup").click()
         page.get_by_role("button",name="Disable Sample application").wait_for()
         assert page.locator("#startup-list .startup-entry").count()==3
