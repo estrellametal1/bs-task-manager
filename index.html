@@ -156,7 +156,7 @@ footer{margin:0;padding:5px 14px;flex:none;font-size:10.5px;color:var(--muted);w
   </div>
   <div class="brand-copy">
    <div class="brand-title-row"><h1>BS Task Manager</h1><span class="os-pill" title="BrainSlayer Operating System · DNAi Task Manager Suite · EMP Software (Estrella Metal Productions Software, Est. 2024)">BRAINSLAYER OS // DNAi SUITE</span></div>
-   <div class="muted brand-sub">Performance · AI activity · Local controls</div>
+   <div class="muted brand-sub">v0.13.3 · Local controls · No usage analytics</div>
   </div>
  </div>
 
@@ -469,7 +469,7 @@ let selectedPage='performance';
 function selectPage(name){
  if(!document.getElementById('tab-'+name)||!document.getElementById(name+'-page'))name='performance';
  selectedPage=name;document.querySelectorAll('[role="tabpanel"]').forEach(p=>p.hidden=p.id!==name+'-page');
- const parent=['cpu','gpu','memory','storage','network','cooling'].includes(name)?'performance':name==='services'?'processes':['overview','fabric'].includes(name)?'science':name;
+ const parent=['cpu','gpu','memory','storage','network','cooling'].includes(name)?'performance':['overview','fabric'].includes(name)?'science':name;
  document.querySelectorAll('[role="tab"]').forEach(b=>{const selected=b.dataset.page===name;b.setAttribute('aria-selected',String(selected));b.dataset.sectionActive=String(b.dataset.page===parent||selected);b.tabIndex=!b.hidden&&(b.dataset.page===parent||selected)?0:-1});
  const url=new URL(location.href);url.searchParams.set('tab',name);history.replaceState(null,'',url);if(latest)render(latest)
 }

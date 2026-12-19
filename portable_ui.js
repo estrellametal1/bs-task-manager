@@ -4,7 +4,7 @@
  * another PC, and adds the portable identity + clean-exit panel. */
 (() => {
  'use strict';
- document.title='BS Task Manager';
+ document.title='BS Task Manager 0.13.3';
  // Performance, Work & Agents and AI Evidence use the shared local views.
  // Settings keeps its Color Theme controls; only the owner-specific policy
  // block is replaced with portable-safe copy.
@@ -15,13 +15,14 @@
    ['Platform','Windows x64; CPU, memory, process, disk and network monitoring use Windows counters.'],
    ['GPU readings','NVIDIA live readings require its installed driver. Other display-adapter identities remain available through Windows inventory.'],
    ['CPU thermals','Requires an existing readable LibreHardwareMonitor or OpenHardwareMonitor WMI provider. No sensor driver or scheduled helper is installed.'],
-   ['Collection','CPU and process counters every second; optional GPU readback every 2 seconds; CPU sensor queries every 5 seconds.'],
-   ['Work integrations','Windows process counters and optional local inference telemetry. No remote work sources.'],
+   ['Local sampling','CPU and process counters every second; optional GPU readback every 2 seconds; CPU sensor queries every 5 seconds.'],
+   ['Privacy','No usage analytics or uploads. App history lives in RAM until Reset or server exit. Active session names are requested only in Users.'],
+   ['AI history','Local minute summaries for up to 90 UTC days. No prompts, message content, user identities or lane names are saved by the chart.'],
    ['Installation','Extract the ZIP anywhere and run BS Task Manager.exe; keep the _internal folder beside it.']
   ]){const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=value;if(label==='CPU thermals')dd.id='suite-sensor-state';body.append(dt,dd)}}}
   const box=document.createElement('section');box.className='panel';
   const label=document.createElement('h3');label.textContent='Portable application';
-  const value=document.createElement('p');value.className='note';value.textContent='BS Task Manager 0.13.2 · Windows x64 · local loopback server';
+  const value=document.createElement('p');value.className='note';value.textContent='BS Task Manager 0.13.3 · Windows x64 · local loopback server';
   const stop=document.createElement('button');stop.type='button';stop.classList.add('ancilla-only');stop.textContent='Exit this Task Manager';
   stop.onclick=async()=>{stop.disabled=true;try{
    const response=await fetch('/api/health',{cache:'no-store'});const health=await response.json();
@@ -80,5 +81,5 @@
   review(false);
  }
  const footer=document.querySelector('footer');
- if(footer)footer.textContent='BS Task Manager portable · CPU/process counters 1 s · optional GPU 2 s · kernel is included in CPU activity';
+ if(footer)footer.textContent='BS Task Manager 0.13.3 · Local only · CPU 1 s · GPU 2 s';
 })();

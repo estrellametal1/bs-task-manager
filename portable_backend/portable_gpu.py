@@ -68,6 +68,14 @@ def read_gpu():
             pass
 
 def read_cpu():
+    # An optional local data feed. Only read the known packet and verify
+    # the sampler. The normal portable build continues to use WMI.
+    import os
+    from pathlib import Path
+    directory = os.environ.get("BS_TM_CPU_SENSOR_DIR")
+    if directory and Path(directory).is_absolute() and not directory.startswith(("/", chr(92))):
+        from sensor_bridge import read_snapshot
+        return read_snapshot(Path(directory) / "state" / "status.json")
     packet = query_cpu_sensors()
     rows = packet.get("sensors", [])
     cpu_rows = [r for r in rows if any(kind in str(r.get("identifier", "")).lower()

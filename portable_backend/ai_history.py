@@ -50,6 +50,7 @@ class History:
         self.issue = False
         self.last_purge = None
         self.last_stamp = None
+        self.previous_requests = None
         self.lock = threading.Lock()
         self.cached = {}
 
@@ -77,6 +78,16 @@ class History:
         stamp = int(stamp)
         if self.last_stamp == stamp:
             return
+        # The engine counter is cumulative. Never assign backlog across a gap,
+        # a counter reset or a monitor restart. Missing queue readings stay missing.
+        def counter(field):
+            v = sample.get(field)
+            return int(v) if type(v) in (int, float) and 0 <= v <= 10**12 and int(v) == v else None
+        req = counter("requests_total")
+        delta = None
+        if (self.last_stamp is not None and 0 < stamp-self.last_stamp <= 5000
+                and self.previous_requests is not None and req is not None and req >= self.previous_requests):
+            delta = req - self.previous_requests
         bucket = stamp // MINUTE
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with closing(sqlite3.connect(self.path, timeout=.5)) as db, db:
@@ -108,9 +119,20 @@ class History:
               peak=max(peak,excluded.peak),estimate=estimate+excluded.estimate,
               covered=covered+excluded.covered""",
                        (bucket,stamp,rate,int(rate>0),rate,rate,approx,span))
+            db.execute("""CREATE TABLE IF NOT EXISTS workload(
+              minute INTEGER PRIMARY KEY, lanes INTEGER, queued INTEGER, requests INTEGER)""")
+            db.execute("""INSERT INTO workload VALUES(?,?,?,?)
+                ON CONFLICT(minute) DO UPDATE SET
+                lanes=CASE WHEN lanes IS NULL OR excluded.lanes>lanes THEN excluded.lanes ELSE lanes END,
+                queued=CASE WHEN queued IS NULL OR excluded.queued>queued THEN excluded.queued ELSE queued END,
+                requests=CASE WHEN excluded.requests IS NULL THEN requests
+                              ELSE coalesce(requests,0)+excluded.requests END""",
+                       (bucket, counter("active_slots"), counter("slots_queued"), delta))
             if self.last_purge != stamp // DAY:
+                db.execute("DELETE FROM workload WHERE minute < ?", ((stamp//DAY-89)*1440,))
                 db.execute("DELETE FROM minutes WHERE minute < ?", ((stamp//DAY-89)*1440,))
         self.last_stamp = stamp
+        self.previous_requests = req
         self.last_purge = stamp // DAY
         self.issue = False
 
@@ -125,7 +147,7 @@ class History:
             if prior and prior["start"] == first and 0 <= current-prior["as_of"] < 5000:
                 return prior
             minutes = size//MINUTE
-            values = {}
+            values, loads = {}, {}
             try:
                 if self.path and self.path.exists():
                     with closing(sqlite3.connect(self.path.as_uri()+"?mode=ro", uri=True, timeout=.3)) as db:
@@ -135,6 +157,11 @@ class History:
                             FROM minutes WHERE minute BETWEEN ? AND ? GROUP BY 1""",
                             (minutes, first//MINUTE, current//MINUTE))
                         values = {k: row for k,*row in rows}
+                        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='workload'").fetchone():
+                            detail = db.execute("""SELECT minute / ?,max(lanes),max(queued),sum(requests)
+                                FROM workload WHERE minute BETWEEN ? AND ? GROUP BY 1""",
+                                (minutes, first//MINUTE, current//MINUTE))
+                            loads = {k: row for k,*row in detail}
             except (sqlite3.Error, OSError, ValueError):
                 self.issue = True
             def day(t):
@@ -147,7 +174,8 @@ class History:
             for i in range(n):
                 t = first + i*size
                 seen, active, total, peak, estimate, seconds = values.get(t//size, (0,)*6)
-                bars.append(dict(at=t, samples=seen, active=active, mean=round(total/active, 2) if active else None,
+                lanes, queue, requests = loads.get(t//size, (None, None, None))
+                bars.append(dict(at=t, lanes=lanes, queued=queue, requests=requests, samples=seen, active=active, mean=round(total/active, 2) if active else None,
                                  peak=peak if seen else None, seconds=round(seconds, 2),
                                  estimated=round(estimate) if seconds else None,
                                  output=actual.get(day(t)) if actual else None))

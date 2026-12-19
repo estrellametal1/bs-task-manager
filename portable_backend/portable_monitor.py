@@ -26,12 +26,13 @@ from gpu_control import GPUControl
 from boards import board_fans
 from platform_review import Review
 from startup_apps import StartupApps
+from manager_views import sessions
 from ai_history import History
 from system_metrics import SystemMetrics, read_ai_activity
 
 APPLICATION_ID = "DEUS_TASK_MANAGER_PORTABLE"
-BUILD_ID = "DEUS_TM_0132_20261218"
-VERSION = "0.13.2"
+BUILD_ID = "DEUS_TM_0133_20261218"
+VERSION = "0.13.3"
 HERE = Path(__file__).resolve().parent
 ASSETS = {"index.html": "text/html; charset=utf-8",
           "suite.js": "text/javascript; charset=utf-8",
@@ -207,6 +208,7 @@ def handler_for(runtime, port):
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Permissions-Policy", "microphone=(), camera=(), geolocation=()")
             for key, value in (extra_headers or {}).items():
                 self.send_header(key, value)
             self.send_header("Connection", "close")
@@ -265,6 +267,14 @@ def handler_for(runtime, port):
             elif route == "/api/ai/activity":
                 self._reply(200, read_ai_activity())
                 return
+            elif route == "/api/app-history":
+                self._reply(200, runtime.system.apps.snapshot())
+            elif route == "/api/users":
+                try:
+                    users = sessions()
+                except (OSError, ValueError, AttributeError):
+                    users = None
+                self._reply(200, {"items": users})
             elif route == "/api/startup":
                 self._reply(200, runtime.startup.snapshot())
             elif route == "/api/platform":
@@ -368,6 +378,16 @@ def handler_for(runtime, port):
                     self._reply(400, {"error": str(exc)})
                 except Exception as exc:
                     self._reply(409, {"error": str(exc)})
+                return
+            if self.path == "/api/app-history/reset":
+                if not secrets.compare_digest(self.headers.get("X-Deus-App-Token", "").encode(),
+                                              runtime.app_token.encode()):
+                    self._reply(403, {"error": "Application token required"})
+                elif self.headers.get_content_type() != "application/json" or body.strip() != b"{}":
+                    self._reply(400, {"error": "Expected an empty JSON object"})
+                else:
+                    runtime.system.apps.clear()
+                    self._reply(200, runtime.system.apps.snapshot())
                 return
             if self.path == "/api/startup/change":
                 if not secrets.compare_digest(self.headers.get("X-Deus-App-Token", "").encode(),

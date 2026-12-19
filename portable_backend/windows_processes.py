@@ -38,7 +38,8 @@ def decode(buffer, length):
             if image.length>4096 or image.length%2 or not base<=pointer<=base+length-image.length:
                 raise ValueError("Invalid Windows process name pointer")
             name=c.string_at(pointer,image.length).decode("utf-16-le")
-        rows.append({"pid":pid,"name":name,"threads":record.threads,"ram_bytes":record.working})
+        rows.append({"pid":pid,"name":name,"threads":record.threads,"ram_bytes":record.working,
+                     "handles":record.handles,"session_id":record.session})
         if not record.next:break
         if record.next<size or record.next%8 or offset+record.next>=length:
             raise ValueError("Invalid Windows process chain")

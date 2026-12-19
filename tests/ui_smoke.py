@@ -37,6 +37,7 @@ def run():
                 duration=60000 if period=="1h" else 3600000 if period=="24h" else 86400000
                 points=[dict(at=1797638400000-(count-1-i)*duration,output=None if i==0 else i*10000,
                              mean=100+i if i else None,peak=120+i if i else 0,active=int(i>0),
+                             lanes=1+i%5 if i else None,queued=i%3 if i else None,requests=i*2 if i else None,
                              samples=2,seconds=2,estimated=i*60) for i in range(count)]
                 return route.fulfill(json=dict(period=period,size=duration,daily=duration==86400000,bars=points))
             if name=="api/ai/activity":
@@ -48,6 +49,8 @@ def run():
                 return route.fulfill(json={"warnings":[],"items":[{"name":"Sample application","source":"Run",
                     "scope":"user","enabled":True,"id":"a"*32,"revision":"b"*32},
                     {"name":"Packaged app","source":"Package","scope":"user","managed":True,"enabled":False}]})
+            if name == "api/ancilla/voice":
+                return route.fulfill(status=503, json={"error":"no local voice"})
             if name == "api/ancilla/status":
                 return route.fulfill(json={"request_token": "fixture", "base_state": base})
             if name == "api/gpu":
@@ -74,8 +77,13 @@ def run():
                 commands.append({"unexpected": name})
             return route.fulfill(status=503, json={"error": "offline fixture"})
 
+        page.add_init_script("window.voiceAttempts=0; window.SpeechRecognition=class{constructor(){window.voiceAttempts++}}")
         page.route("**/*", respond)
         page.goto("http://localhost/index.html?nosplash=1&tab=tuning")
+        with page.expect_response(lambda r:r.url.endswith("/api/ancilla/voice")):
+            page.locator("#deus-voice-toggle").click()
+        page.get_by_text("Local voice is unavailable.",exact=False).first.wait_for()
+        assert page.evaluate("window.voiceAttempts")==0
         page.locator("#tab-science").click()
         page.locator(".tm-col.tm-missing").first.wait_for(state="attached")
         assert page.locator(".tm-col").count()==14
@@ -101,6 +109,23 @@ def run():
             assert page.evaluate("['tm-history','science-page'].every(id=>{const e=document.getElementById(id);return e.scrollWidth<=e.clientWidth+1})")
         page.set_viewport_size(dict(width=960,height=720))
         page.locator(".tm-switch button[data-value=output]").click()
+        page.get_by_role("button",name="Lane bars",exact=True).click()
+        page.locator(".mgr-lane").first.wait_for()
+        page.locator('button[data-value="compare"]').click()
+        page.wait_for_function("()=>document.querySelectorAll('.mgr-bar').length===56")
+        assert page.locator('.mgr-bar[data-key=queued][data-raw="0"]').count()==4
+        assert page.locator('.mgr-bar.mgr-absent').count()==3
+        page.locator(".tm-bars").press("End")
+        assert "Requests 26" in page.locator(".tm-detail").inner_text()
+        assert "Decode 113 tok/s" in page.locator(".tm-detail").inner_text()
+        for key in ("lanes","rate","queued","requests"):
+            assert page.locator(".mgr-bar[data-key="+key+"]").evaluate_all(
+                "els=>Math.max(...els.map(e=>e.dataset.raw>0?parseFloat(e.style.height):0))") == 100
+        page.locator(".mgr-key button[data-series=queued]").click()
+        assert page.locator(".mgr-bar").count()==42
+        page.locator(".mgr-key button[data-series=queued]").click()
+        if os.environ.get("BS_FIXTURE_IMAGE"):
+            page.locator("#tm-history").screenshot(path=os.environ["BS_FIXTURE_IMAGE"], type="jpeg",quality=85)
         page.locator("#tab-startup").click()
         page.get_by_role("button",name="Disable Sample application").wait_for()
         assert page.locator("#startup-list .startup-entry").count()==3

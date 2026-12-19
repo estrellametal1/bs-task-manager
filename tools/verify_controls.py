@@ -8,7 +8,7 @@ import sys
 import tempfile
 import zipfile
 
-REQUIRED = {"ancilla_service", "boards", "gpu_broker", "gpu_control", "gpu_trial", "platform_review", "startup_apps", "ai_history"}
+REQUIRED = {"ancilla_service", "boards", "gpu_broker", "gpu_control", "gpu_trial", "platform_review", "startup_apps", "ai_history", "manager_views"}
 
 
 def digest(path):

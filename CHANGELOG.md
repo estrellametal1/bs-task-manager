@@ -1,3 +1,10 @@
+# BS Task Manager 0.13.3 local candidate
+
+- Promoted Services to the navigation rail. Added Users, Details and App history with local counters, session filtering, service-to-process links and an in-memory reset.
+- Added Lane bars for measured speeds and Combined bars for four engine counters across six ranges. Old samples have no fabricated queue, lane or request data.
+- Exposed the running build in the app and derived the Windows numeric version from the package version. Default to expanded navigation on desktop.
+- No external analytics, changes to hardware policies or new background service.
+
 # BS Task Manager 0.13.2 candidate
 
 - Added an interactive output and decode speed chart to Work & Agents. Six ranges cover the latest hour through 90 days. Arrow keys, tap, hover and an expanded view support close inspection.

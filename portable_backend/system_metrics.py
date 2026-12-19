@@ -7,6 +7,7 @@ import time
 
 import psutil
 from windows_processes import process_snapshot
+from manager_views import AppHistory
 from disk_inventory import DiskRates, read_inventory
 from hardware_inventory import InventoryCache, collect
 from portable_hardware import ExtendedCache
@@ -48,11 +49,53 @@ def _wifi_rates(now, previous):
     return rates, (now, active)
 
 
+def volume_usage(inventory):
+    """Read capacities for mapped disks without a second scan of every drive.
+
+    On Windows, disk_partitions can hold the Python interpreter lock for
+    seconds while waiting on a volume. The dashboard only displays mapped
+    physical disks. WinDLL releases that lock around each system call.
+    """
+    result = []
+    if os.name == "nt":
+        import ctypes as ct
+        kernel = ct.WinDLL("kernel32")
+        read = kernel.GetDiskFreeSpaceExW
+        read.argtypes = [ct.c_wchar_p] + [ct.POINTER(ct.c_uint64)] * 3
+        info = kernel.GetVolumeInformationW
+        info.argtypes = [ct.c_wchar_p, ct.c_wchar_p, ct.c_uint, ct.c_void_p,
+                         ct.c_void_p, ct.c_void_p, ct.c_wchar_p, ct.c_uint]
+        letters = {v for d in inventory.get("disks", []) for v in d["volumes"]}
+        for letter in sorted(letters):
+            mount = letter + "\\"
+            if kernel.GetDriveTypeW(ct.c_wchar_p(mount)) != 3:  # DRIVE_FIXED
+                continue
+            total, free = ct.c_uint64(), ct.c_uint64()
+            if read(mount, None, ct.byref(total), ct.byref(free)):
+                fs = ct.create_unicode_buffer(64)
+                info(mount, None, 0, None, None, None, fs, len(fs))
+                result.append({"mount": mount, "filesystem": fs.value,
+                               "total": total.value, "used": max(0, total.value-free.value),
+                               "free": free.value})
+        return result
+    for part in psutil.disk_partitions():
+        if "removable" in part.opts or not part.fstype:
+            continue
+        try:
+            u = psutil.disk_usage(part.mountpoint)
+            result.append({"mount": part.mountpoint, "filesystem": part.fstype,
+                           "total": u.total, "used": u.used, "free": u.free})
+        except OSError:
+            pass
+    return result
+
+
 class SystemMetrics:
     def __init__(self):
         self.stop = threading.Event()
         self.lock = threading.Lock()
         self.current = {"processes": [], "services": [], "history": [], "status": "COLLECTING"}
+        self.apps = AppHistory()
         self.previous_processes = {}
         self.previous_io = None
         self.previous_wifi = None
@@ -72,27 +115,8 @@ class SystemMetrics:
     def slow_loop(self):
         inventory, next_inventory = self.slow['disk_inventory'], 0
         while not self.stop.is_set():
-            if time.monotonic() >= next_inventory:
-                inventory = read_inventory()
-                next_inventory = time.monotonic() + 300
-            if self.stop.is_set():
-                break
-            hardware_inventory = self.hardware_inventory_cache.refresh_if_due()
-            if self.stop.is_set():
-                break
-            extended_observer = self.extended_cache.refresh()
-            if self.stop.is_set():
-                break
-            drives, services, skipped = [], [], 0
-            for part in psutil.disk_partitions():
-                if "removable" in part.opts or not part.fstype:
-                    continue
-                try:
-                    u = psutil.disk_usage(part.mountpoint)
-                    drives.append({"mount": part.mountpoint, "filesystem": part.fstype,
-                                   "total": u.total, "used": u.used, "free": u.free})
-                except OSError:
-                    pass
+            # Publish the first service list before waiting on hardware providers.
+            services, skipped = [], 0
             if os.name == "nt":
                 for service in psutil.win_service_iter():
                     if self.stop.is_set():
@@ -104,11 +128,28 @@ class SystemMetrics:
                         services.append({k: getattr(service, k)() for k in ["name", "display_name", "status", "start_type", "pid"]})
                     except (psutil.Error, OSError):
                         skipped += 1
-            interfaces = [{"name": name, "up": st.isup, "speed_mbps": st.speed,
-                           "addresses": [a.address for a in psutil.net_if_addrs().get(name, []) if getattr(a.family, "name", "") in ["AF_INET", "AF_INET6"]]}
-                          for name, st in psutil.net_if_stats().items()]
             with self.lock:
-                swap = psutil.swap_memory()
+                self.slow.update(services=services, services_skipped=skipped)
+            if time.monotonic() >= next_inventory:
+                inventory = read_inventory()
+                next_inventory = time.monotonic() + 300
+            if self.stop.is_set():
+                break
+            hardware_inventory = self.hardware_inventory_cache.refresh_if_due()
+            if self.stop.is_set():
+                break
+            extended_observer = self.extended_cache.refresh()
+            if self.stop.is_set():
+                break
+            drives = volume_usage(inventory)
+            if self.stop.is_set():
+                break
+            addresses = psutil.net_if_addrs()
+            interfaces = [{"name": name, "up": st.isup, "speed_mbps": st.speed,
+                           "addresses": [a.address for a in addresses.get(name, []) if getattr(a.family, "name", "") in ["AF_INET", "AF_INET6"]]}
+                          for name, st in psutil.net_if_stats().items()]
+            swap = psutil.swap_memory()
+            with self.lock:
                 self.slow = {"drives": drives, "services": services, "interfaces": interfaces, "services_skipped": skipped,
                              "pagefile_total": swap.total, "pagefile_used": swap.used, "disk_inventory": inventory,
                              "hardware_inventory": hardware_inventory,
@@ -159,6 +200,7 @@ class SystemMetrics:
             except psutil.Error:
                 continue
         self.previous_processes = prior
+        self.apps.observe(rows)
         disks, disk_totals = self.disk_rates.sample(now, psutil.disk_io_counters(perdisk=True, nowrap=False))
         net = psutil.net_io_counters()
         rates = {**disk_totals, "net_recv_bps": None, "net_sent_bps": None}
@@ -176,6 +218,7 @@ class SystemMetrics:
         at = dt.datetime.now(dt.timezone.utc).isoformat()
         self.history.append({"at": at, **rates, "disks": {row['key']: {
             'read_bps': row['read_bps'], 'write_bps': row['write_bps']} for row in disks}})
+        freq = psutil.cpu_freq()
         with self.lock:
             metadata = {row['key']: row for row in self.slow['disk_inventory']['disks']}
             disk_rows = [{**metadata.get(row['key'], {'model': 'Mapping unavailable', 'volumes': []}), **row} for row in disks]
@@ -183,7 +226,7 @@ class SystemMetrics:
                             "process_count": len(rows), "thread_count": total_threads, "uptime_seconds": time.time()-psutil.boot_time(),
                             "memory": {"total": vm.total, "available": vm.available, "used": vm.total-vm.available,
                                        "pagefile_total": self.slow.get("pagefile_total"), "pagefile_used": self.slow.get("pagefile_used")},
-                            "cpu_frequency_mhz": psutil.cpu_freq().current if psutil.cpu_freq() else None,
+                            "cpu_frequency_mhz": freq.current if freq else None,
                             "io": rates, "disk_io": disk_rows, "history": list(self.history), **self.slow}
 
     def snapshot(self):

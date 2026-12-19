@@ -3,7 +3,7 @@
 **A zero-install, zero-cloud Windows hardware dashboard with a soul.**
 BrainSlayer OS · DNAi Task Manager Suite · EMP Software (Estrella Metal Productions)
 
-**0.13.2 hardware control candidate** · [Changes and qualification](CHANGELOG.md)
+**0.13.3 hardware control candidate** · [Changes and qualification](CHANGELOG.md)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-ff5533)]()
 
 [![License](https://img.shields.io/badge/license-MIT-a9b5c5)](LICENSE)
@@ -65,6 +65,14 @@ For complete commands, voice modes, Process X-Ray details, and Tuner stances, se
 
 The screenshot uses simulated devices. It demonstrates navigation and controls only.
 
+## Windows views and privacy
+
+Use the version under the app title to distinguish an older open window. The sidebar has separate Processes, App history, Startup apps, Users, Details and Services pages. In Users, select Details for a session. In Services, select a running PID to inspect its process. Select the PID in Details to see all services hosted by that process. These are read-only views.
+
+App history groups samples by executable name in memory. It shows CPU time observed since the monitor started or since Reset, peak combined working set, and running and observed process counts. It has room for 1,024 names. Short-lived processes between samples can be missed. Closing only the window keeps the monitor running. Settings > Exit clears its memory.
+
+The dashboard has no developer analytics or usage uploads. It reads hardware and Windows counters locally. The Users view requests local session names only when selected. Voice uses the local Windows recognizer on request. If unavailable, typed commands still work. The page has no browser microphone access.
+
 ## Startup apps
 
 Select **Startup apps** in the sidebar. Filter by name, scope or source and sort by status. Enable or disable existing desktop entries for the next sign-in. All-user changes require confirmation and an account with sufficient access. The app checks the saved Windows state after each change. Use the Windows Settings link for packaged apps and restricted entries. Startup changes do not start or stop running programs.
@@ -123,13 +131,19 @@ See [LICENSE](LICENSE).
 
 ## Work & Agents
 
-Choose Output or Speed and a window of 1 hour, 24 hours, 7, 14, 30 or 90 days. The chart includes the current partial interval. Hover, tap or use the arrow keys on the chart to inspect a bar. Click Expand for more space. Each browser remembers the last range and metric. Live lanes show context use, generation, draft acceptance and time to first token when reported.
+Choose Output, Speed or Combined bars and a window of 1 hour, 24 hours, 7, 14, 30 or 90 days. The chart includes the current partial interval. Hover, tap or use the arrow keys on the chart to inspect a bar. Click Expand for more space. Each browser remembers the last range and metric. Live lanes show context use, generation, draft acceptance and time to first token when reported.
+
+Choose Lane bars to compare the current speeds of individual lanes on one tok/s scale. Combined bars groups peak active lanes, average active decode rate, peak queue and observed new requests. Each color scales to its own maximum in the selected range. Select a color to hide or show it. Inspect a time interval for raw values. Requests are the increase between consecutive readings up to five seconds apart. Gaps, resets and earlier versions cannot supply missing values. A dash indicates no observation.
 
 Daily output uses the existing Hermes aggregate output counters across all routes, in UTC. The app opens the local Hermes metrics database under HERMES_HOME (or ~/.hermes) read-only. It never opens session data or adds input and reasoning counters to the output total. Days without a counter remain blank. The adapter and telemetry sharing settings stay unchanged.
 
 Short windows and systems without daily counters show estimates from local decode rates while Task Manager and the feed run. The collector integrates adjacent samples up to five seconds apart. Local time labels identify minute and hour buckets. Longer ranges use UTC dates. Speed is the mean of active aggregate rate samples and the peak mark is the highest sampled rate. The count of observed intervals includes partial intervals. Missing observations are hatched. Idle intervals have a flat baseline.
 
 The only stored observations are aggregate counts, times, rates and estimated token totals. The two builds share up to 90 UTC dates in %LOCALAPPDATA%/DeusTaskManager/ai-history-v1.sqlite3. The collector runs inside the application without a scheduled task. No prompts, replies, model names, lane identifiers or GPU settings are stored in this database. The history remains after upgrading or uninstalling. To clear sampled history, exit all instances and remove that database. Hermes totals are independent.
+
+## Optional existing CPU sensor feed
+
+The default portable app queries local WMI. A local launcher may set BS_TM_CPU_SENSOR_DIR for this process to the existing sensor build directory. This reads state/status.json and verifies the provider process, age, units and sensor mapping. The package never launches or installs a sensor driver. Unavailable and stale readings are identified.
 
 ## Optional Hermes activity feed
 

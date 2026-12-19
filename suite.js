@@ -80,7 +80,155 @@ panel('startup','Startup apps',heading('Startup apps','Changes take effect at yo
  if(window.DEUS_READ_ONLY){$('tab-startup').hidden=true;say('Startup changes require the local dashboard.')}
 })();
 
-panel('services','Services',heading('Services','Read-only Windows service inventory · 15-second refresh')+'<div class="toolbar"><input id="service-search" placeholder="Filter services" aria-label="Filter services"><span class="note">No start/stop/disable commands.</span></div><div class="table-wrap"><table><thead><tr><th>Service</th><th>Display name</th><th>Status</th><th>Startup</th><th>PID</th></tr></thead><tbody id="service-rows"></tbody></table></div>');
+// System tables share the existing one-second sample. Only Users & App history request extra data.
+function managerPage(id,title,description,headers,options,extra=''){
+ const select=options.map(([v,n])=>'<option value="'+v+'">'+n+'</option>').join('');
+ panel(id,title,heading(title,description)+
+  '<div class="toolbar mgr-tools"><input type="search" id="'+id+'-query" aria-label="Search '+title+'" placeholder="Search '+title.toLowerCase()+'">'+
+  '<select id="'+id+'-sort" aria-label="Sort '+title+'">'+select+'</select>'+extra+
+  '<span id="'+id+'-count" class="note"></span></div><div class="table-wrap mgr-table"><table><thead><tr>'+
+  headers.map(h=>'<th scope="col">'+h+'</th>').join('')+'</tr></thead><tbody id="'+id+'-rows"></tbody></table></div>'+
+  '<p id="'+id+'-msg" class="note mgr-note" role="status"></p>');
+}
+managerPage('apphistory','App history','Since the monitor started · in memory only',
+ ['Application','CPU time','Peak memory','Seen','Running','Last seen'],
+ [['cpu','CPU time'],['peak','Peak memory'],['name','Name'],['last','Last seen'],['running','Running']],
+ '<button id="apphistory-reset" type="button">Reset history</button>');
+managerPage('users','Users','Windows sign-in sessions · select a session to see its processes',
+ ['User','Session ID','State','Processes','CPU','Memory','Inspect'],
+ [['name','User name'],['cpu','CPU'],['ram','Memory'],['n','Processes']]);
+managerPage('details','Details','Individual processes · select a PID to inspect hosted services',
+ ['Image name','PID','Session','CPU','CPU time','Memory','Threads','Handles','Services'],
+ [['name','Name'],['pid','PID'],['cpu_percent','CPU'],['seconds','CPU time'],['ram_bytes','Memory'],['threads','Threads'],['handles','Handles']],
+ '<button type="button" hidden id="details-clear">Clear filter</button>');
+managerPage('services','Services','Windows services · read only · select a PID for process details',
+ ['Service','PID','Display name','State','Startup type'],
+ [['name','Service name'],['display_name','Display name'],['pid','PID'],['status','State'],['start_type','Startup type']],
+ '<select id="services-state" aria-label="Filter by state"><option value="">All states</option><option value="running">Running</option><option value="stopped">Stopped</option><option value="paused">Paused</option></select>'+
+ '<button type="button" hidden id="services-clear">Clear filter</button>');
+const managerTables=(()=>{
+ const kinds=['users','apphistory','details','services'];
+ const cache={users:null,apphistory:null},until={users:0,apphistory:0},busy={},failed={};
+ const filters={details:null,services:null};
+ const who=x=>x.name||'Unavailable', known=Number.isFinite;
+ const mem=n=>!known(n)?'—':n>=1073741824?(n/1073741824).toFixed(2)+' GiB':(n/1048576).toFixed(1)+' MiB';
+ const use=n=>known(n)?n.toFixed(1)+'%':'—';
+ const elapsed=n=>{
+  if(!known(n))return '—';
+  if(n<60)return n.toFixed(2)+' s';
+  return [Math.floor(n/3600),Math.floor(n/60)%60,Math.floor(n)%60].map(v=>String(v).padStart(2,'0')).join(':');
+ };
+ const time=n=>new Date(n*1000).toLocaleTimeString();
+ function jump(id,by,value){
+  filters[id]={by,value};$(id+'-query').value='';
+  if(id==='services')$('services-state').value='';
+  selectPage(id);$('tab-'+id).focus();
+ }
+ function link(label,page,key,value,title){
+  const b=node('button',label,'mgr-link');b.type='button';b.title=title;
+  b.setAttribute('aria-label',title);b.onclick=()=>jump(page,key,value);return b;
+ }
+ function refresh(){if(typeof latest!=='undefined'&&latest)draw(latest.system||{})}
+ async function read(id,reset=false){
+  if(busy[id]||document.hidden||window.DEUS_READ_ONLY)return;
+  busy[id]=true;
+  try{
+   const get=async(url,args={})=>{
+    const res=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(4500),...args});
+    if(!res.ok)throw Error();return res.json();
+   };
+   if(reset){
+    const h=await get('/api/health');
+    cache[id]=await get('/api/app-history/reset',{method:'POST',headers:{'Content-Type':'application/json','X-Deus-App-Token':h.app_token},body:'{}'});
+   }else cache[id]=await get(id==='users'?'/api/users':'/api/app-history');
+   failed[id]=!Array.isArray(cache[id]?.items);
+  }catch{failed[id]=true;cache[id]=null}
+  finally{
+   busy[id]=false;until[id]=Date.now()+(id==='users'?5000:1800);
+   if(selectedPage===id)refresh();
+  }
+ }
+ function draw(s){
+  const id=selectedPage;if(!kinds.includes(id))return;
+  if(id in until&&Date.now()>=until[id])read(id);
+  const search=$(id+'-query').value.toLowerCase().trim(),sort=$(id+'-sort').value;
+  const all=s.processes||[],svc=s.services||[],state=$('services-state').value;
+  let rows=[],cells,foot='',match;
+  const fil=filters[id];
+  if(id in filters){
+   const btn=$(id+'-clear');btn.hidden=!fil;
+   if(fil)btn.textContent=(fil.by==='session_id'?'Session ':'PID ')+fil.value+'  ×';
+  }
+  if(id==='details'){
+   const map=new Map();
+   for(const v of svc)if(v.pid>0){if(!map.has(v.pid))map.set(v.pid,[]);map.get(v.pid).push(v.name)}
+   rows=all.filter(x=>!fil||x[fil.by]===fil.value).map(x=>({...x,
+    seconds:known(x.user_seconds)&&known(x.kernel_seconds)?x.user_seconds+x.kernel_seconds:null,
+    services:map.get(x.pid)||[]}));
+   match=x=>[x.name,x.pid,...x.services];
+   cells=x=>[x.name,x.services.length?link(x.pid,'services','pid',x.pid,'Show services for PID '+x.pid):x.pid,
+    x.session_id,use(x.cpu_percent),elapsed(x.seconds),mem(x.ram_bytes),x.threads,x.handles,
+    x.services.length?link(x.services.length+' hosted','services','pid',x.pid,x.services.join(', ')):'—'];
+   foot='CPU is a share of the whole PC. Unavailable counters show a dash. Service links use the latest Windows inventory.';
+  }else if(id==='services'){
+   const running=svc.filter(x=>x.status==='running').length;
+   rows=svc.filter(x=>(!state||x.status===state)&&(!fil||x.pid===fil.value));
+   match=x=>[x.name,x.display_name,x.pid,x.status,x.start_type];
+   cells=x=>[x.name,x.pid>0?link(x.pid,'details','pid',x.pid,'Inspect PID '+x.pid+' in Details'):'—',
+    x.display_name,node('span',x.status||'—',x.status==='running'?'mgr-active':''),x.start_type];
+   foot=s.services_skipped==null?'Reading Windows service inventory…':running+' running · '+svc.length+' listed · '+s.services_skipped+' unavailable · refreshes with system inventory.';
+  }else if(id==='users'){
+   rows=(cache.users?.items||[]).map(v=>{
+    const procs=all.filter(x=>x.session_id===v.id),sum=k=>{
+     const n=procs.filter(x=>known(x[k]));return n.length?n.reduce((a,x)=>a+x[k],0):null;
+    };
+    return {...v,n:procs.length,cpu:sum('cpu_percent'),ram:sum('ram_bytes')};
+   });
+   match=x=>[x.name,x.id,x.state];
+   cells=x=>[who(x),x.id,node('span',x.state,x.state==='Active'?'mgr-active':''),x.n,use(x.cpu),mem(x.ram),link('Details','details','session_id',x.id,'Show session '+x.id+' in Details')];
+   foot='Totals include readable processes in each interactive session. Session 0 and background services are separate.';
+  }else{
+   const d=cache.apphistory;rows=d?.items||[];match=x=>[x.name];
+   cells=x=>[x.name,elapsed(x.cpu),mem(x.peak),x.seen||'—',x.running,time(x.last)];
+   foot=d?'From '+time(d.since)+' · Grouped by image name. Seen counts identifiable instances. Peak is combined working memory. Brief processes can be missed.'+(d.truncated?' Older entries expired.':''):'';
+   $('apphistory-reset').disabled=!!busy.apphistory||!d;
+  }
+  if(id in until&&(failed[id]||!cache[id]))foot=failed[id]?'Windows data unavailable. Retrying…':'Reading local counters…';
+  const filtered=rows.filter(x=>!search||match(x).join(' ').toLowerCase().includes(search));
+  filtered.sort((a,b)=>{
+   if(a[sort]==null||b[sort]==null)return Number(a[sort]==null)-Number(b[sort]==null);
+   if(typeof a[sort]==='number')return sort==='pid'?a[sort]-b[sort]:b[sort]-a[sort];
+   return String(a[sort]).localeCompare(String(b[sort]));
+  });
+  $(id+'-count').textContent=filtered.length+' / '+rows.length;
+  $(id+'-msg').textContent=foot;
+  const tbody=$(id+'-rows'),frag=document.createDocumentFragment();
+  if(!filtered.length){
+   const tr=node('tr',''),td=node('td',fil?'No current rows for this filter. Clear it to view all.':search||state&&id==='services'?'No matches.':id in until&&!cache[id]?foot:'No rows in this sample.','note');
+   td.colSpan=10;tr.append(td);frag.append(tr);
+  }
+  for(const x of filtered){
+   const tr=node('tr','');tr.dataset.row=String(id==='services'||id==='apphistory'?x.name:id==='users'?x.id:x.pid);
+   for(const val of cells(x)){
+    const td=node('td','');if(val instanceof Node)td.append(val);else td.textContent=val??'—';tr.append(td);
+   }
+   frag.append(tr);
+  }
+  const focused=tbody.contains(document.activeElement)?[document.activeElement.closest('tr')?.dataset.row,document.activeElement.closest('td')?.cellIndex]:null;
+  tbody.replaceChildren(frag);
+  if(focused)Array.from(tbody.rows).find(r=>r.dataset.row===focused[0])?.cells[focused[1]]?.querySelector('button')?.focus({preventScroll:true});
+ }
+ for(const id of kinds){
+  $(id+'-query').addEventListener('input',refresh);$(id+'-sort').onchange=refresh;
+  if(id in filters)$(id+'-clear').onclick=()=>{filters[id]=null;refresh()};
+ }
+ $('services-state').onchange=refresh;
+ $('apphistory-reset').onclick=()=>{
+  if(!busy.apphistory&&confirm('Clear this monitor’s in-memory app history? Running programs and AI history stay unchanged.'))read('apphistory',true);
+ };
+ return draw;
+})();
+
 panel('science','Tasks / Science',heading('Tasks / Science','Read-only jobs · publication ≠ private progress')+'<div class="suite-summary" id="science-summary"></div><div class="science-grid"><aside class="panel science-list"><h3>Scientific work</h3><div id="science-jobs" aria-label="Scientific jobs"></div><p class="note">Registered jobs only. This monitor never launches, pauses or restarts science.</p></aside><section class="panel science-detail"><div class="row"><h3 id="science-title"></h3><span id="science-state" class="badge"></span></div><p id="science-stage" class="note"></p><div id="science-progress" class="science-progress"></div><dl id="science-facts"></dl><div id="science-warning" class="science-warning" role="status"></div><h3 id="science-workers-heading">Worker results</h3><div id="science-workers" class="science-workers"></div><p id="science-note" class="note"></p></section></div>');
 panel('tuning','Tuning & Controls','<div class="page-heading"><div class="heading-title-cluster"><h2>Tuner &amp; Fans</h2><span class="legend" id="tuner-scope">Local controls</span></div><div class="bs-tuning-bench-wrap"><button id="deus-bench-toggle" class="bench-btn" type="button" aria-pressed="false" title="Zero-Overhead Bench Mode: freezes decorative 3D motion, neon pulses, and unloads Ancilla during GPU tuning or benchmarks">0-FX BENCH</button></div></div>'+`<section id="gpu-cooling" class="panel" tabindex="-1" aria-labelledby="gpu-cooling-title">
  <div class="row">
@@ -1110,8 +1258,8 @@ function initR3(){
 
 // R1: one shared snapshot, no added provider polling or hardware setter.
 const perfDetailPages=['cpu','gpu','memory','storage','network','cooling','hardware','sensors','fabric'];
-const perfHiddenTabs=['cpu','gpu','memory','storage','network','cooling','fabric','services','overview'];
-const perfPrimary=['performance','processes','startup','hardware','sensors','tuning','lighting','science','evidence','settings'];
+const perfHiddenTabs=['cpu','gpu','memory','storage','network','cooling','fabric','overview'];
+const perfPrimary=['performance','processes','apphistory','startup','users','details','services','hardware','sensors','tuning','lighting','science','evidence','settings'];
 function perfText(id,value){$(id).textContent=value??'Unavailable'}
 function perfNumber(value){return typeof value==='number'&&Number.isFinite(value)}
 function perfFresh(sample,maxAge){const at=Date.parse(sample?.sampled_at);const age=Date.now()-at;return Number.isFinite(at)&&age>=-1000&&age<=maxAge}
@@ -1575,8 +1723,8 @@ function initPerformanceNavigation(){
  document.body.classList.toggle('read-only',Boolean(window.DEUS_READ_ONLY));
  perfHiddenTabs.forEach(name=>{$('tab-'+name).hidden=true});
  perfPrimary.forEach(name=>document.querySelector('.tabs').append($('tab-'+name)));
- for(const name of [...perfDetailPages,'services','overview']){
-  const parent=name==='services'?'processes':['overview','fabric'].includes(name)?'science':'performance',b=node('button','← '+(parent==='performance'?'Performance':parent==='science'?'Tasks / Science':'Processes'),'detail-return');b.type='button';b.onclick=()=>{setGraphOnly(false);selectPage(parent);$('tab-'+parent).focus()};const page=$(name+'-page'),heading=page.querySelector('.page-heading');if(heading)heading.append(b);else page.prepend(b)
+ for(const name of [...perfDetailPages,'overview']){
+  const parent=['overview','fabric'].includes(name)?'science':'performance',b=node('button','← '+(parent==='performance'?'Performance':parent==='science'?'Tasks / Science':'Processes'),'detail-return');b.type='button';b.onclick=()=>{setGraphOnly(false);selectPage(parent);$('tab-'+parent).focus()};const page=$(name+'-page'),heading=page.querySelector('.page-heading');if(heading)heading.append(b);else page.prepend(b)
  }
  document.querySelectorAll('[data-detail]').forEach(b=>b.onclick=()=>{setGraphOnly(false);selectPage(b.dataset.detail);$(b.dataset.detail+'-page').querySelector('.detail-return')?.focus()});
  for(const [parent,detail,label] of [['processes','services','Services inventory'],['science','overview','CEC evidence']]){
@@ -1617,7 +1765,7 @@ function drawStorage(s){
 }
 function drawSystem(d){
  const s=d.system||{},filter=$('process-search').value.toLowerCase(),sort=$('process-sort').value,ramTotal=d.hardware?.ram_total_bytes||0;
- const processes=(s.processes||[]).filter(p=>`${p.name} ${p.pid}`.toLowerCase().includes(filter));processes.sort((a,b)=>sort==='name'?a.name.localeCompare(b.name):(b[sort]??-1)-(a[sort]??-1));
+ const processes=selectedPage!=='processes'?[]:(s.processes||[]).filter(p=>`${p.name} ${p.pid}`.toLowerCase().includes(filter));processes.sort((a,b)=>sort==='name'?a.name.localeCompare(b.name):(b[sort]??-1)-(a[sort]??-1));
  if(selectedPage==='processes'){
   const frag=document.createDocumentFragment();
   for(const p of processes){
@@ -1651,7 +1799,7 @@ function drawSystem(d){
   $('process-rows').replaceChildren(frag);
  }
  $('system-summary').replaceChildren(...[`${s.process_count??'—'} processes`,`${s.thread_count??'—'} threads`,`Uptime ${duration(s.uptime_seconds)}`,`Page file ${gi(s.memory?.pagefile_used)} / ${gi(s.memory?.pagefile_total)}`,`Sampler ${s.status||'unknown'}`].map(v=>node('span',v)));
- if(selectedPage==='services'){const q=$('service-search').value.toLowerCase();rows('service-rows',(s.services||[]).filter(v=>`${v.name} ${v.display_name}`.toLowerCase().includes(q)),['name','display_name','status','start_type','pid'])}
+ managerTables(s);
  if(selectedPage==='storage')drawStorage(s);
  if(selectedPage==='network'){$('network-interfaces').replaceChildren(...(s.interfaces||[]).map(v=>{const el=node('p',`${v.name} · ${v.up?'Connected':'Down'} · link ${v.speed_mbps} Mbps`);el.append(node('div',(v.addresses||[]).join(' · '),'note'));return el}));const h=(s.history||[]).map(p=>({at:p.at,recv:mib(p.net_recv_bps),sent:mib(p.net_sent_bps)}));chart('net-chart',h,[['recv','#00e5ff'],['sent','#00ff9d']],Math.max(1,...h.map(p=>Math.max(p.recv||0,p.sent||0))))}
  $('suite-sensor-state').textContent=d.hardware?.cpu_sensors?.available?'Active and fresh':d.hardware?.cpu_sensors?.reason||'Unavailable';
@@ -1671,13 +1819,73 @@ function mountTokenChart(parent){
  const saved=(k)=>{try{return localStorage.getItem('bs-history-'+k)}catch{return null}};
  const save=(k,v)=>{try{localStorage.setItem('bs-history-'+k,v)}catch{}};
  let span=Object.hasOwn(tags,saved('range'))?saved('range'):'14d';
- let speed=saved('metric')==='speed',data=null,next=0,serial=0,focus=-1,locked=false;
+ let compare=saved('metric')==='compare',speed=saved('metric')==='speed',data=null,next=0,serial=0,focus=-1,locked=false;
  const status=node('div','','tm-status');status.setAttribute('role','status');
  const stats=node('div','','tm-stats'),plot=node('div','','tm-plot');
  const axis=node('div','','tm-axis'),grid=node('div','','tm-grid'),bars=node('div','','tm-bars');
  const xaxis=node('div','','tm-xaxis'),cursor=node('div','','tm-cursor');
  const empty=node('div','','tm-empty'),legend=node('div','','tm-legend');
  const detail=node('div','','tm-detail'),tools=node('div','','tm-tools');
+ // Bars share a time axis, never a unit. Each series has its own labeled maximum.
+ const series=[
+  ['lanes','Active lanes','lanes','#36e0ff',b=>b.lanes],
+  ['rate','Decode','tok/s','#58eda4',b=>b.mean??(b.samples&&b.active===0?0:null)],
+  ['queued','Queued','waiting','#ffae50',b=>b.queued],
+  ['requests','Requests','new','#c092ff',b=>b.requests]
+ ];
+ const enabled=new Set(series.map(x=>x[0]));
+ const multikey=node('div','','mgr-key');multikey.hidden=true;
+ for(const [key,label,unit,color] of series){
+  const chip=node('button','');chip.style.setProperty('--series',color);chip.type='button';
+  chip.setAttribute('aria-pressed','true');chip.dataset.series=key;
+  chip.append(node('span',label),node('strong','—'),node('small',unit));
+  chip.onclick=()=>{
+   if(enabled.has(key)){if(enabled.size===1)return;enabled.delete(key)}else enabled.add(key);
+   chip.setAttribute('aria-pressed',String(enabled.has(key)));draw();
+  };
+  multikey.append(chip);
+ }
+ function compareBars(){
+  const list=data.bars,n=list.length;
+  const defs=series.filter(([key])=>enabled.has(key));
+  const high=defs.map(x=>Math.max(0,...list.map(b=>x[4](b)??0)));
+  const any=list.some(b=>defs.some(x=>Number.isFinite(x[4](b))));
+  heading.textContent='Workload';source.textContent='Local engine · grouped bars';
+  stats.replaceChildren();legend.replaceChildren();axis.replaceChildren();bars.replaceChildren();xaxis.replaceChildren();
+  for(let j=4;j>=0;j--)axis.append(node('span',j*25+'%'));
+  for(let j=0;j<4;j++){
+   const i=Math.round(j*(n-1)/3),v=node('span',timestamp(list[i].at));
+   v.style.left=(i+.5)*100/n+'%';xaxis.append(v);
+  }
+  for(const c of multikey.children){
+   const i=defs.findIndex(x=>x[0]===c.dataset.series);
+   const has=i>=0&&list.some(b=>Number.isFinite(defs[i][4](b)));
+   c.querySelector('strong').textContent=i<0?'Hidden':has?num(high[i]):'—';
+   c.querySelector('small').textContent=i<0?'Show':has?'max · '+defs[i][2]:'No samples';
+  }
+  bars.tabIndex=0;bars.setAttribute('aria-valuemax',String(n));bars.style.setProperty('--bars',n);
+  bars.classList.toggle('tm-dense',n>=60);
+  list.forEach(b=>{
+   const wrap=node('div','','tm-col mgr-bucket');wrap.setAttribute('aria-hidden','true');
+   defs.forEach(([key,label,unit,color,value],j)=>{
+    const v=value(b),bar=node('i','','mgr-bar');
+    bar.dataset.key=key;bar.style.setProperty('--series',color);
+    if(Number.isFinite(v)){
+     bar.dataset.raw=String(v);bar.style.height=v>0?Math.max(.5,100*v/high[j])+'%':'2px';
+     if(v===0)bar.classList.add('mgr-zero');
+    }else bar.classList.add('mgr-absent');
+    wrap.append(bar);
+   });bars.append(wrap);
+  });
+  if(focus<0||focus>=n)focus=n-1;
+  empty.hidden=any;cursor.hidden=!any;empty.textContent='No samples in this range.';
+  legend.append(node('span','100% = each color’s own maximum. Select a color to hide or show it.'),
+    node('span',data.size===86400000?'UTC days · today partial':'Local time · latest interval partial','tm-zone'));
+  status.textContent=data.storage_error?'Local history unavailable.':
+    'Peak active and queued lanes, mean active decode speed, and new requests observed per interval. A dash marks unavailable data.';
+  inspect(focus);
+ }
+
  const expand=node('button','Expand','tm-expand');expand.type='button';expand.title='Enlarge the chart. Escape restores the dashboard.';
  function zoom(on){
   panel.classList.toggle('tm-expanded',on);expand.textContent=on?'Restore':'Expand';
@@ -1695,17 +1903,19 @@ function mountTokenChart(parent){
   if(v===span&&data)return;
   span=v;save('range',span);data=null;focus=-1;locked=false;select();reset();refresh(true);
  });
- group(metrics,[['output','Output','Output tokens'],['speed','Speed','Active decode speed']],v=>{
-  speed=v==='speed';save('metric',v);locked=false;focus=-1;select();if(data)draw();
+ group(metrics,[['output','Output','Output tokens'],['speed','Speed','Active decode speed'],['compare','Combined bars','Compare active lanes, decode, queued and requests']],v=>{
+  compare=v==='compare';speed=v==='speed';save('metric',v);locked=false;focus=-1;select();if(data)draw();
  });
  function select(){
   for(const b of ranges.children)b.setAttribute('aria-pressed',String(b.dataset.value===span));
-  for(const b of metrics.children)b.setAttribute('aria-pressed',String(b.dataset.value===(speed?'speed':'output')));
+  for(const b of metrics.children)b.setAttribute('aria-pressed',String(b.dataset.value===(compare?'compare':speed?'speed':'output')));
   panel.classList.toggle('tm-speed',speed);
+  panel.classList.toggle('mgr-compare',compare);multikey.hidden=!compare;
+  heading.textContent=compare?'Workload':'Token history';
  }
  choices.append(metrics,ranges);tools.append(choices,expand);head.append(names,tools);
  grid.append(bars,cursor,empty);plot.append(axis,grid,xaxis);
- panel.append(head,stats,plot,detail,legend,status);parent.append(panel);select();
+ panel.append(head,multikey,stats,plot,detail,legend,status);parent.append(panel);select();
  const nf=new Intl.NumberFormat(undefined,{maximumFractionDigits:1});
  const compact=new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2});
  const num=n=>nf.format(n),short=n=>compact.format(n);
@@ -1731,6 +1941,17 @@ function mountTokenChart(parent){
   if(focus>=0)bars.children[focus]?.classList.remove('is-current');
   focus=i;const el=bars.children[i];el.classList.add('is-current');
   cursor.style.left=((i+.5)*100/data.bars.length)+'%';
+  if(compare){
+   detail.replaceChildren(node('span',timestamp(b.at,true)));
+   for(const [key,label,unit,color,value] of series){
+    if(!enabled.has(key))continue;
+    const v=value(b),tag=node('strong',label+' '+(Number.isFinite(v)?num(v)+(key==='rate'?' tok/s':''):'—'));
+    tag.style.setProperty('--series',color);detail.append(tag);
+   }
+   bars.setAttribute('aria-valuenow',String(i+1));
+   bars.setAttribute('aria-valuetext',Array.from(detail.children,x=>x.textContent).join(' · '));
+   return;
+  }
   detail.replaceChildren(node('span',timestamp(b.at,true)),node('strong',caption(b)),node('span',explain(b)));
   bars.setAttribute('aria-valuenow',String(i+1));
   bars.setAttribute('aria-valuetext',timestamp(b.at,true)+' · '+caption(b)+' · '+explain(b));
@@ -1760,6 +1981,7 @@ function mountTokenChart(parent){
   status.textContent='';bars.tabIndex=-1;
  }
  function draw(){
+  if(compare)return compareBars();
   const list=data.bars,n=list.length,values=list.map(getValue);
   const found=list.filter(b=>Number.isFinite(getValue(b)));
   const measured=list.filter(b=>b.samples>0);
@@ -1867,7 +2089,18 @@ function initAIWork(){
  const top=node('div','','row');top.append(title,state);
  const message=node('p','','note');
  engine.classList.add('tm-engine');
- engine.append(top,message,summary,lanes);
+ const viewBar=node('div','','mgr-view'),buttons=node('div','','tm-switch'),rates=node('div','','mgr-lanes');
+ const cards=node('button','Cards'),horizontal=node('button','Lane bars');
+ cards.type=horizontal.type='button';buttons.append(cards,horizontal);
+ viewBar.append(node('small','Live lanes'),buttons);
+ let rateView=false;try{rateView=localStorage.getItem('bs-lanes')==='bars'}catch{}
+ function laneView(b){
+  rateView=b;lanes.hidden=b;rates.hidden=!b;
+  cards.setAttribute('aria-pressed',String(!b));horizontal.setAttribute('aria-pressed',String(b));
+  try{localStorage.setItem('bs-lanes',b?'bars':'cards')}catch{}
+ }
+ cards.onclick=()=>laneView(false);horizontal.onclick=()=>laneView(true);laneView(rateView);
+ engine.append(top,message,summary,viewBar,lanes,rates);
  apps.append(node('h3','Local AI applications'),node('p','Windows process groups and memory usage. An open app alone does not establish active inference.','note'),processList);
  activity.body.append(engine);
  const historyRefresh=mountTokenChart(activity.body);
@@ -1920,7 +2153,7 @@ function initAIWork(){
   if(!ok){
    title.textContent='Local inference';state.textContent=e?.stale?'Stale sample':'No live feed';
    message.textContent='Connect a local engine sampler to see per-lane speeds and queue depth. Windows process readings are shown separately.';
-   summary.replaceChildren();lanes.replaceChildren();return;
+   summary.replaceChildren();lanes.replaceChildren();rates.replaceChildren();viewBar.hidden=true;return;
   }
   title.textContent=[e.service?.toUpperCase(),e.model].filter(Boolean).join(' · ')||'Local inference';
   state.textContent='Sampled '+when(e.sampled_at_ms);
@@ -1936,6 +2169,17 @@ function initAIWork(){
   summary.replaceChildren(...values.map(([k,v])=>{
    const block=node('div','');block.append(node('span',k,'note'),node('strong',v));return block;
   }));
+  viewBar.hidden=false;
+  const liveValue=v=>v.is_processing?v.tok_s:v.state==='idle'?0:null;
+  const maxRate=Math.max(1,...e.slots.map(v=>liveValue(v)||0));
+  const colors=['#36e0ff','#58eda4','#ffae50','#c092ff','#ff6888','#69a0ff'];
+  rates.replaceChildren(...e.slots.map((v,i)=>{
+   const rate=liveValue(v),row=node('div','','mgr-lane'),track=node('div','','mgr-track'),bar=node('i','');
+   bar.style.width=(perfNumber(rate)?rate/maxRate*100:0)+'%';bar.style.setProperty('--series',colors[i%colors.length]);track.append(bar);
+   row.append(node('span','Lane '+fmt(v.id)),track,node('strong',perfNumber(rate)?fmt(rate)+' tok/s':v.is_processing?'Measuring':'—'));
+   row.title=(v.state||'Unknown')+' · shared scale up to '+fmt(maxRate)+' tok/s';return row;
+  }));
+  if(!e.slots.length)rates.append(node('p','No individual lane readings supplied.','note'));
   lanes.replaceChildren(...e.slots.map(lane=>{
    const box=node('div','','ai-lane');
    const mode=lane.is_processing?(lane.state==='unknown'?'Processing':lane.state):lane.state==='idle'?'Idle':lane.state;
@@ -2002,7 +2246,7 @@ function drawScience(d){
  $('science-workers').replaceChildren(...(workers.length?workers.map(w=>workerCard(w,true)):(current.processes||[]).map(p=>{const row=node('article','','worker');row.append(node('h3',`${p.role} · PID ${p.pid}`),node('p',p.alive?`Identity verified · CPUs ${(p.cpus||p.affinity||[]).join(', ')}`:p.issue||'Process not confirmed'),node('p',p.alive?`${gi(p.rss_bytes)} · user ${duration(p.user_seconds)} · kernel ${duration(p.kernel_seconds)}`:'No live resource claim'));return row})));
  $('science-note').textContent=current.note||science.policy;
 }
-['process-search','process-sort','service-search'].forEach(id=>$(id).addEventListener('input',()=>latest&&drawSystem(latest)));
+['process-search','process-sort'].forEach(id=>$(id).addEventListener('input',()=>latest&&drawSystem(latest)));
 let gpuToken=null,gpuState={},gpuPending=false;
 const gpuCanEnable=new Set(['NOT_ENABLED','UNAVAILABLE','STOPPED','CONTROLLER_FAILED','ENABLE_CANCELLED_OR_FAILED']);
 const gpuReady=new Set(['READY','IDLE','APPLIED_READBACK_VERIFIED','CANDIDATE_MEASURED','NO_CONSISTENT_GAIN','FIRMWARE_FANS_RESTORED','BASELINE_RESTORED']);
@@ -2371,6 +2615,10 @@ function initWin11Sidebar(){
  const icons={
   performance:['Performance','<svg viewBox="0 0 20 20" width="17" height="17"><path d="M2.5 14.5a7.5 7.5 0 1 1 15 0" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M10 11.5 L14.2 6.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="10" cy="12" r="1.8" fill="currentColor"/><path d="M3 16.5h14" stroke="currentColor" stroke-width="1.4" opacity=".6"/></svg>'],
   processes:['Processes','<svg viewBox="0 0 20 20" width="17" height="17"><rect x="2.5" y="3" width="15" height="3.6" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="2.5" y="8.2" width="15" height="3.6" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="2.5" y="13.4" width="15" height="3.6" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="5" cy="4.8" r=".9" fill="currentColor"/><circle cx="5" cy="10" r=".9" fill="currentColor"/><circle cx="5" cy="15.2" r=".9" fill="currentColor"/></svg>'],
+  apphistory:['App history','<svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9a7 7 0 1 1 1 5M3 4v5h5M10 6v4l3 2"/></svg>'],
+  users:['Users','<svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M11 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0M2 17v-2a6 4 0 0 1 12 0v2M14 4a3 3 0 0 1 0 6M16 12q3 1 2 5"/></svg>'],
+  details:['Details','<svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h14v12H3zM3 8h14M3 12h14M8 4v12"/></svg>'],
+  services:['Services','<svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2h4l1 3 3-1 2 4-2 2 2 2-2 4-3-1-1 3H8l-1-3-3 1-2-4 2-2-2-2 2-4 3 1zM13 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg>'],
   startup:['Startup apps','<svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M10 2v8M5.5 4.8a7 7 0 1 0 9 0"/></svg>'],
   hardware:['CPU-Z · Specs','<svg viewBox="0 0 20 20" width="17" height="17"><rect x="5" y="5" width="10" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="7.6" y="7.6" width="4.8" height="4.8" fill="currentColor" opacity=".8"/><path d="M7.5 2v3M12.5 2v3M7.5 15v3M12.5 15v3M2 7.5h3M2 12.5h3M15 7.5h3M15 12.5h3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>'],
   sensors:['Thermals · Sensors','<svg viewBox="0 0 20 20" width="17" height="17"><path d="M10 2.5a2.3 2.3 0 0 0-2.3 2.3v6.6a3.8 3.8 0 1 0 4.6 0V4.8A2.3 2.3 0 0 0 10 2.5Z" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="10" cy="14.2" r="1.7" fill="currentColor"/><path d="M10 7.2v5.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>'],
@@ -2380,16 +2628,16 @@ function initWin11Sidebar(){
   evidence:['AI Evidence','<svg viewBox="0 0 20 20" width="17" height="17"><path d="M10 2.2 16.5 5v4.8c0 4.1-2.7 6.9-6.5 8.1-3.8-1.2-6.5-4-6.5-8.1V5L10 2.2Z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m7.3 10.1 1.9 2 3.7-3.9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>'],
   settings:['Settings','<svg viewBox="0 0 20 20" width="17" height="17"><circle cx="10" cy="10" r="2.7" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 2.3v2.1M10 15.6v2.1M2.3 10h2.1M15.6 10h2.1M4.5 4.5l1.5 1.5M14 14l1.5 1.5M15.5 4.5 14 6M6 14l-1.5 1.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>']
  };
- const groups={performance:'TELEMETRY',tuning:'HARDWARE CTRL',science:'COMMAND & AUDIT'};
+ const groups={performance:'SYSTEM',hardware:'HARDWARE',science:'COMMAND & AUDIT'};
  for(const [page,[label,svg]] of Object.entries(icons)){
   const btn=$('tab-'+page);if(!btn)continue;
   if(groups[page]){const g=node('div',groups[page],'nav-group-label');btn.before(g)}
-  btn.title=label;
+  btn.title=label;btn.setAttribute('aria-label',label);
   btn.innerHTML=`<span class="nav-ico" aria-hidden="true">${svg}</span><span class="nav-txt"></span>`;
   btn.querySelector('.nav-txt').textContent=label;
  }
  const storedPref=deusLoadJson(deusUiPrefKey,{});
- if(typeof storedPref.navCollapsed!=='boolean')deusUiState.navCollapsed=window.innerWidth>700&&window.innerWidth<=1000;
+ if(typeof storedPref.navCollapsed!=='boolean')deusUiState.navCollapsed=false;
  const collapseBtn=$('nav-collapse');
  const applyNavCollapsed=(collapsed)=>{
   deusUiState.navCollapsed=Boolean(collapsed);
@@ -2800,7 +3048,7 @@ initLightingStudio();
    renders the HUD. No external assets, no inline handlers, no blur(), 0 MiB VRAM.
    ========================================================================== */
 (function(){
-const anc={token:null,mode:'direct',voiceOn:false,speech:null,available:false,seeded:false,
+const anc={token:null,mode:'direct',voiceOn:false,available:false,seeded:false,
  frozenPids:new Set(),frozenApps:[],lastAppliedSeq:0,deckOpen:false,polling:null,
  alerts:[],alertFired:{},
  // UI-hiding mirror of ancilla_service.PROTECTED_PROCESS_STEMS; the backend
@@ -2973,30 +3221,11 @@ function updateVoiceButton(){
  btn.setAttribute('aria-pressed',String(anc.voiceOn));
  btn.title=anc.voiceOn?'Voice listening — click to stop':'Ancilla hands-free voice — click to start ('+anc.mode+' mode)';
 }
-function stopWebSpeech(){if(anc.speech){try{anc.speech.stop()}catch(error){}anc.speech=null}}
-function startWebSpeech(){
- const Ctor=window.SpeechRecognition||window.webkitSpeechRecognition;
- if(!Ctor){toast('🎙️ Voice','Browser speech recognition is unavailable here.','bad');return false}
- stopWebSpeech();
- const rec=new Ctor();rec.lang='en-US';rec.continuous=true;rec.interimResults=false;
- rec.onresult=event=>{
-  for(let i=event.resultIndex;i<event.results.length;i++){
-   if(!event.results[i].isFinal)continue;
-   const text=String(event.results[i][0].transcript||'').trim();if(!text)continue;
-   if(anc.mode==='wake_only'&&!/(^|\s)(ancilla|deus|brain slayer|brainslayer|bs|bs task manager)(\s|$)/i.test(text))continue;
-   sendCommand({text});
-  }
- };
- rec.onerror=event=>{toast('🎙️ Voice',event.error||'speech error','bad');anc.voiceOn=false;stopWebSpeech();updateVoiceButton()};
- rec.onend=()=>{if(anc.voiceOn){try{rec.start()}catch(error){}}else updateVoiceButton()};
- try{rec.start();anc.speech=rec;anc.voiceOn=true;return true}
- catch(error){toast('🎙️ Voice',error.message,'bad');return false}
-}
 async function toggleVoice(){
  if(isRemote())return;
  if(anc.voiceOn){
-  if(anc.speech){stopWebSpeech();anc.voiceOn=false}
-  else{await voicePost({enable:false});anc.voiceOn=false}
+  const stopped=await voicePost({enable:false});
+  if(stopped)anc.voiceOn=Boolean(stopped.listening);
   updateVoiceButton();return;
  }
  const result=await voicePost({enable:true,mode:anc.mode});
@@ -3005,7 +3234,8 @@ async function toggleVoice(){
   if(result.error)toast('🎙️ Voice',result.error,'bad');
   updateVoiceButton();return;
  }
- if(startWebSpeech())toast('🎙️ Voice','Browser speech fallback active · '+anc.mode+' mode.');
+ anc.voiceOn=false;
+ toast('🎙️ Voice','Local voice is unavailable. Type a command instead.','bad');
  updateVoiceButton();
 }
 function fallbackCommand(payload){
@@ -3038,6 +3268,11 @@ function fallbackRoute(text){
   const zone=['cpu','gpu','ram','hud'].find(z=>t.includes(z))||'all';
   return{label:'Lighting updated (local fallback).',run:()=>applyLightingIntent({light_zone:zone,light_hex:hex||'',light_effect:fxWord||''})};
  }
+ if(has('app history'))return nav('apphistory','App history');
+ if(has('startup apps','start-up apps'))return nav('startup','Startup apps');
+ if(has('show services','open services','services page'))return nav('services','Services');
+ if(has('open users','show users'))return nav('users','Users');
+ if(has('process details','open details'))return nav('details','Details');
  if(has('process'))return nav('processes','Processes');
  if(has('spec','cpu-z','cpu z','hardware'))return nav('hardware','CPU-Z · Specs');
  if(has('sensor','thermal','temperature'))return nav('sensors','Thermals · Sensors');
@@ -3137,7 +3372,7 @@ function initAncilla(){
   anc.mode=mode==='wake_only'?'wake_only':'direct';
   if(modeDirect)modeDirect.setAttribute('aria-pressed',String(anc.mode==='direct'));
   if(modeWake)modeWake.setAttribute('aria-pressed',String(anc.mode==='wake_only'));
-  if(anc.voiceOn&&!anc.speech){
+  if(anc.voiceOn){
    voicePost({enable:true,mode:anc.mode}).then(result=>{if(result){anc.voiceOn=Boolean(result.listening);updateVoiceButton()}});
   }
  };
@@ -3152,7 +3387,7 @@ function initAncilla(){
  if(benchBtn)benchBtn.addEventListener('click',()=>{
   // The built-in handler has already toggled bench-mode: zero overhead means
   // voice pauses and the neural worker unloads immediately.
-  if(isBench()){stopWebSpeech();anc.voiceOn=false;updateVoiceButton();sendCommand({action:'unload'})}
+  if(isBench()){anc.voiceOn=false;updateVoiceButton();sendCommand({action:'unload'})}
  });
  document.body.classList.toggle('ancilla-remote',isRemote());
  if(isRemote())return; // read-only phone view: no polling, controls hidden via CSS

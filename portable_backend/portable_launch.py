@@ -14,8 +14,8 @@ import urllib.request
 import webbrowser
 
 APPLICATION_ID = "DEUS_TASK_MANAGER_PORTABLE"
-BUILD_ID = "DEUS_TM_0132_20261218"
-VERSION = "0.13.2"
+BUILD_ID = "DEUS_TM_0133_20261218"
+VERSION = "0.13.3"
 DEFAULT_PORT = 8768
 ASSETS = ("index.html", "suite.js", "suite.css", "portable_ui.js")
 BUNDLE = Path(__file__).resolve().parent
@@ -196,9 +196,9 @@ def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv == ["--check-controllers"]:
         # Import packaged providers without opening any GPU or launching helpers.
-        import ancilla_service, boards, gpu_broker, gpu_control, gpu_trial, platform_review, startup_apps, ai_history
+        import ancilla_service, boards, gpu_broker, gpu_control, gpu_trial, platform_review, startup_apps, ai_history, manager_views
         providers = [ancilla_service.AncillaService, boards.board_fans, gpu_broker.serve_controller,
-                     gpu_control.GPUControl, gpu_trial.measure, platform_review.Review, startup_apps.StartupApps, ai_history.History]
+                     gpu_control.GPUControl, gpu_trial.measure, platform_review.Review, startup_apps.StartupApps, ai_history.History, manager_views.AppHistory]
         print(json.dumps({"build_id": BUILD_ID, "controllers": [fn.__module__ for fn in providers]}))
         return 0
     if argv[:1] == ["--gpu-broker"]:
