@@ -2,6 +2,41 @@
 from pathlib import Path
 import hashlib, json, subprocess
 
+# Files dropped from the 0.12.4 payload. Only retire an exact vendor
+# binary in the registered upgrade location. Never glob or recurse.
+OLD_RUNTIME = {
+    "api-ms-win-core-fibers-l1-1-1.dll": "5ef70308bcca628ce6b0e2856b15b1c7ae340c3f9bbbc4c1071d8c191a34a5c3",
+    "api-ms-win-core-kernel32-legacy-l1-1-1.dll": "5200b16cb2ddc61cfc07373a9a84aa85a3ab50806ca96c879c883275832944c1",
+    "api-ms-win-core-sysinfo-l1-2-0.dll": "8a0900788859d0eb51c2f48f50cc6ed376a120b518100fa20e11d7702ccde260",
+}
+
+
+def retire_commands(files):
+    commands = []
+    for name, digest in OLD_RUNTIME.items():
+        if "_internal/"+name in files:
+            continue
+        # Use the registered path, never a command or filename from a profile.
+        # The subprocess returns eligibility only. NSIS handles the fixed path.
+        script = r"""$ErrorActionPreference='Stop'
+$root=(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\EMP.BSTaskManager').InstallLocation
+$dir=Join-Path $root '_internal'
+if((Get-Item -LiteralPath $dir).Attributes -band [IO.FileAttributes]::ReparsePoint){exit 1}
+$p=Join-Path $dir '@NAME@'
+if((Get-Item -LiteralPath $p).Attributes -band [IO.FileAttributes]::ReparsePoint){exit 1}
+if((Get-FileHash -Algorithm SHA256 -LiteralPath $p).Hash -eq '@HASH@'){exit 0}
+exit 1""".replace("@NAME@",name).replace("@HASH@",digest)
+        # NSIS has a small string limit. Keep helper input short and literal.
+        commands.append(r"""
+    IfFileExists "$INSTDIR\_internal\@NAME@" 0 +5
+    StrCpy $2 "1"
+    ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -WindowStyle Hidden -Command "@SCRIPT@"' $2
+    StrCmp $2 "0" 0 +2
+    Delete "$INSTDIR\_internal\@NAME@"
+""".replace("@NAME@",name).replace("@SCRIPT@", ";".join(script.splitlines()).replace("$","$$").replace("'", "$\\'")))
+    return "".join(commands)
+
+
 def item(p):
     return dict(name=p.name,bytes=p.stat().st_size,sha256=hashlib.sha256(p.read_bytes()).hexdigest())
 def write(p,data):
@@ -112,6 +147,12 @@ Section "Application (required)" Main
   ${If} $Extract == "1"
     Return
   ${EndIf}
+  ReadRegStr $1 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\EMP.BSTaskManager" "DisplayVersion"
+  ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\EMP.BSTaskManager" "InstallLocation"
+  ${If} $0 == $INSTDIR
+  ${AndIf} $1 == "0.12.4"
+@RETIRE@
+  ${EndIf}
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\EMP.BSTaskManager" "DisplayName" "BS Task Manager (Standalone)"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\EMP.BSTaskManager" "DisplayVersion" "@V@"
@@ -179,7 +220,7 @@ Section "Uninstall"
   RMDir "$INSTDIR"
 SectionEnd
 '''
-    for k,v in {'OUT':output,'APP':app,'V':ver,'PURGE':purge,'SIZE':sum(f.stat().st_size for f in files.values())//1024}.items():
+    for k,v in {'RETIRE':retire_commands(files),'OUT':output,'APP':app,'V':ver,'PURGE':purge,'SIZE':sum(f.stat().st_size for f in files.values())//1024}.items():
         template=template.replace('@'+k+'@',str(v))
     script.write_bytes(template.encode('utf-8-sig'))
     subprocess.run([str(nsis),'/V2',str(script)],check=True)
