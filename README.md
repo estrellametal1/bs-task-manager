@@ -3,16 +3,16 @@
 **A zero-install, zero-cloud Windows hardware dashboard with a soul.**
 BrainSlayer OS · DNAi Task Manager Suite · EMP Software (Estrella Metal Productions)
 
-[![Portable](https://img.shields.io/badge/release-0.12.4%20portable-58d5ff)]()
+**0.13.0 hardware control candidate** · [Changes and qualification](CHANGELOG.md)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-ff5533)]()
-[![GPU VRAM](https://img.shields.io/badge/GPU%20VRAM-0%20MiB%20policy-ffd479)]()
+
 [![License](https://img.shields.io/badge/license-MIT-a9b5c5)](LICENSE)
 
-Extract the ZIP, double-click `BS Task Manager.exe`, and a live hardware
-dashboard opens at `http://127.0.0.1:8768` — no Python, no installer, no
-admin rights, no network calls, and **zero GPU VRAM usage**. Every reading
-comes from Windows counters and locally bundled tools; every AI feature runs
-on your CPU.
+Extract the ZIP and open **BS Task Manager.exe**, or use the per-user installer.
+The dashboard opens at http://127.0.0.1:8768 and includes its own runtime.
+Ancilla runs on the CPU. Optional GPU trials allocate GPU memory. Hardware changes
+require supported drivers and explicit Windows permissions. Start the dashboard
+normally and approve only the controller you intend to use.
 
 ![Dual-jaw proof render](docs/images/bs_dual_jaw_proof.png)
 
@@ -28,7 +28,7 @@ on your CPU.
   installs and zero scheduled helpers.
 - **Compact Performance dashboard.** View CPU, GPU, RAM and Wi-Fi together. One **Disk activity** pane shows separate read and write graphs for each physical drive. If Wi-Fi counters are unavailable, the network graph covers all adapters.
 - **Performance → Customize** lets you move the entire disk pane, arrange individual drives within it, and hide or restore charts. Choose **Save layout** to keep your changes in this browser.
-- **GPU fans** opens the cooling readout. The portable build monitors available fan telemetry. Hardware fan control, GPU power changes and GPU overclocking require a separate controller and are unavailable in this build.
+- **GPU fans** opens the active cooling panel. The ZIP and installer include the same NVIDIA controller and ASUS Fan Xpert preset integration. The [compatibility table](CHANGELOG.md) distinguishes readback, simulations and unverified hardware changes.
 - **Work & Agents** groups local AI processes and shows live inference lanes when a local Hermes sampler supplies them. **AI Evidence** keeps up to 120 activity samples in this browser. It excludes prompts and replies and cannot verify that an agent completed a task.
 - **Ancilla v2 — local PC AI & hands-free voice.** Press `Ctrl+K` or the
   🎙️ VOICE button. A bundled Rust engine (`ancilla_engine/`) routes utterances
@@ -59,7 +59,11 @@ on your CPU.
 For complete commands, voice modes, Process X-Ray details, and Tuner stances, see **[ANCILLA_AND_TUNER_GUIDE.md](ANCILLA_AND_TUNER_GUIDE.md)**.
 
 - **Ancilla Command Deck (`Ctrl+K` / `⚡ ANCILLA`) & Voice (`🎙️ VOICE`):** Runs 100% on-CPU (`0 MiB VRAM`) in **Direct** (no wake word) or **Wake word (`"Ancilla"`)** mode. Supports tactical one-click chips (*Kill Frozen Apps*, *Trim Background RAM*, *PC Sitrep*, *Restart Explorer*, *Why Did It Stutter?*, *Leak & Livelock Scan*), **Process X-Ray**, theme/lighting commands, thermal alerts, and safety guards (`BLOCKED_NEGATION`, `BLOCKED_PROTECTED_PROCESS`).
-- **Tuner & Fans** offers **Normal** for Windows-managed CPU scheduling. Choose **Low Latency**, **Balanced** or **Cryo** and review the **Before → After** receipt. Use **Restore Baseline** to revert the Windows tuning. **Workload Hygiene** and **AI Autopilot** are optional. Both the ZIP and installer show **Monitor only** for GPU control and leave GPU clocks, power limits and fan curves unchanged.
+- **Tuner & Fans** provides Windows stances, a manual GPU lock, firmware fan control, measured CUDA profiles and a saved CPU and memory comparison. Select the device before enabling its controller. Review the driver limits, current values and competing applications. No overclock is applied on startup.
+
+![Tuner showing GPU cooling controls with simulated data](docs/images/ancilla-cooling.png)
+
+The screenshot uses simulated devices. It demonstrates navigation and controls only.
 
 ## Repository layout
 
@@ -97,6 +101,8 @@ Omit the NSIS option for the portable ZIP alone. The package manifest lists each
 "release-out/BSTaskManager/BS Task Manager.exe" --snapshot --wait-seconds 12
 "release-out/BSTaskManager/BS Task Manager.exe" --stop      # clean shutdown
 python -m unittest discover -s tests -p "test_*.py"
+python tests/ui_smoke.py  # requires Playwright and Microsoft Edge
+python tools/verify_controls.py release-out  # trusted local dual-format build
 ```
 
 ## Windows SmartScreen note

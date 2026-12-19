@@ -5,12 +5,6 @@
 (() => {
  'use strict';
  document.title='BS Task Manager';
- // The portable build can inspect cooling but has no hardware write controller.
- const fanDetails=document.getElementById('perf-go-link');
- if(fanDetails){
-  fanDetails.title='View cooling and sensor readings';
-  fanDetails.onclick=()=>document.getElementById('perf-rig-toggle').click();
- }
  // Performance, Work & Agents and AI Evidence use the shared local views.
  // Settings keeps its Color Theme controls; only the owner-specific policy
  // block is replaced with portable-safe copy.
@@ -27,7 +21,7 @@
   ]){const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=value;if(label==='CPU thermals')dd.id='suite-sensor-state';body.append(dt,dd)}}}
   const box=document.createElement('section');box.className='panel';
   const label=document.createElement('h3');label.textContent='Portable application';
-  const value=document.createElement('p');value.className='note';value.textContent='BS Task Manager 0.12.4 · Windows x64 · local loopback server';
+  const value=document.createElement('p');value.className='note';value.textContent='BS Task Manager 0.13.0 · Windows x64 · local loopback server';
   const stop=document.createElement('button');stop.type='button';stop.classList.add('ancilla-only');stop.textContent='Exit this Task Manager';
   stop.onclick=async()=>{stop.disabled=true;try{
    const response=await fetch('/api/health',{cache:'no-store'});const health=await response.json();
@@ -37,6 +31,52 @@
    value.textContent='Task Manager is stopping. You can close this window.';
   }catch(error){value.textContent=error.message;stop.disabled=false}};
   box.append(label,value,stop);settings.append(box);
+ }
+ const grid=document.querySelector('#tuning-page .tuner-grid');
+ if(grid&&!window.DEUS_READ_ONLY){
+  const panel=document.createElement('section');
+  panel.id='platform-review';panel.className='panel';panel.tabIndex=-1;
+  panel.innerHTML='<h3>CPU and memory baseline</h3><p class="note" data-review="board"></p><div data-review="slots"></div><p class="note" data-review="events"></p><p data-review="changes"></p><div class="button-row"><button type="button" id="baseline-save" disabled>Save baseline</button><button type="button" id="baseline-compare">Compare</button></div><p class="note">Firmware review only. CPU voltage, multipliers, memory timings and XMP require a supported vendor interface. A configured DIMM voltage is a firmware value. Measured voltage and CPU VID are unavailable here. No UEFI writes. Compare again after reboot.</p>';
+  grid.append(panel);
+  const links=document.querySelector('#tuning-page .tuner-links');
+  const button=document.createElement('button');button.textContent='CPU & RAM';button.type='button';
+  button.onclick=()=>{panel.scrollIntoView({block:'start'});panel.focus({preventScroll:true});review(false)};
+  links?.append(button);
+  const field=name=>panel.querySelector('[data-review="'+name+'"]');
+  const save=panel.querySelector('#baseline-save');
+  let saved=false,pending=false;
+  async function review(record){
+   if(pending)return;
+   pending=true;save.disabled=true;
+   try{
+    let response;
+    if(record){
+     const health=await (await fetch('/api/health',{cache:'no-store'})).json();
+     response=await fetch('/api/platform/baseline',{method:'POST',headers:{'Content-Type':'application/json','X-Deus-App-Token':health.app_token},body:'{}'});
+    }else response=await fetch('/api/platform',{cache:'no-store'});
+    const result=await response.json();if(!response.ok)throw Error(result.error||response.status);
+    const s=result.current;
+    field('board').textContent=[s.processor,s.board,'BIOS '+(s.bios||'unknown'),'CPU update bytes '+(s.revision_bytes||'unknown')].filter(Boolean).join(' · ');
+    const dimms=s.slots.filter(d=>d.capacity_bytes);
+    const mixed=new Set(dimms.map(d=>d.capacity_bytes+'|'+d.part_number)).size>1;
+    field('slots').replaceChildren(...s.slots.map(d=>{
+     const el=document.createElement('div');el.className='note';
+     el.textContent=(d.device_locator||'Slot')+' · '+(d.capacity_bytes?[d.capacity_bytes/2**30+' GiB',d.part_number,(d.configured_speed_raw||'?')+' '+(d.speed_unit||''),(d.configured_voltage_mv||'?')+' mV'].filter(Boolean).join(' · '):d.capacity_bytes===0?'Empty':'Unknown');return el;
+    }));
+    const ev=result.events;
+    field('events').textContent=(mixed?'Mixed modules. Validate at automatic settings first. ':'')+'Last 7 days · WHEA '+(ev.whea??'unknown')+' · Unexpected restarts '+(ev.unexpected_restart??'unknown')+' (counts capped at 1,000). '+(ev.whea||ev.unexpected_restart?'Investigate stability before tuning.':'');
+    saved=!!result.prior;
+    field('changes').textContent=result.error||(!result.ready?'Waiting for firmware inventory.':!saved?'No local baseline saved.':
+     (result.rebooted?'After restart · ':'Same boot · ')+(result.changes.length?'Changed '+result.changes.join(', '):'Recorded values match.')+' Baseline '+new Date(result.prior.captured*1000).toLocaleString());
+    save.disabled=!result.ready;save.textContent=saved?'Replace baseline':'Save baseline';
+   }catch(e){field('changes').textContent=e.message}
+   finally{pending=false}
+  }
+  save.onclick=()=>{if(!saved||confirm('Replace your saved hardware baseline?'))review(true)};
+  panel.querySelector('#baseline-compare').onclick=()=>review(false);
+  setInterval(()=>{if(panel.getClientRects().length)review(false)},10000);
+  panel.addEventListener('focusin',()=>{if(!field('board').textContent)review(false)});
+  review(false);
  }
  const footer=document.querySelector('footer');
  if(footer)footer.textContent='BS Task Manager portable · CPU/process counters 1 s · optional GPU 2 s · kernel is included in CPU activity';

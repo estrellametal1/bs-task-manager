@@ -428,7 +428,7 @@ STANCE_POWER_CHAIN = {
 STANCE_GPU_PRESET = {"apex": "Stock", "balanced": "Developing", "cryo": "Quiet"}
 GPU_PRESET_READY = frozenset({
     "READY", "IDLE", "APPLIED_READBACK_VERIFIED", "CANDIDATE_MEASURED",
-    "NO_CONSISTENT_GAIN", "FIRMWARE_FANS_RESTORED",
+    "NO_CONSISTENT_GAIN", "FIRMWARE_FANS_RESTORED", "BASELINE_RESTORED",
 })
 GPU_JOB_STATES = frozenset({
     "PREPARED", "TUNING", "CANDIDATE_MEASURED", "NO_CONSISTENT_GAIN",
@@ -2063,7 +2063,7 @@ class AncillaService:
         """Forward the authenticated dashboard command unchanged to its existing broker."""
         if self.gpu is None:
             raise RuntimeError("No GPU controller configured")
-        if not isinstance(value, dict) or value.get("action") not in ("apply", "preset", "tune", "reset"):
+        if not isinstance(value, dict) or value.get("action") not in ("apply", "preset", "tune", "reset", "fan_max", "fan_auto"):
             return self.gpu.request(value)
         with self._gpu_policy_lock:
             return self._submit_gpu_job(value, manual=True)
@@ -2882,7 +2882,27 @@ class AncillaService:
         return True
 
     def execute_command(self, text: str, source: str = "text", asr_confidence: float | None = None) -> dict[str, Any]:
-        routed = self.engine.route(text)
+        # A hardware question or a negation must not dispatch a preset, even
+        # when an older intent model matches words such as "turbo" or "apex".
+        normalized = re.sub(r"^(?:hey\s+)?ancilla[, ]+", "", text.strip().lower())
+        fan_request = re.fullmatch(
+            r"(?:please )?(?:set|switch|change) (?:the )?(?:asus |motherboard |case )?fans? (?:to )?"
+            r"(regular|standard|turbo|full blast)(?: mode)?[.!]?", normalized)
+        hardware = re.search(r"\b(?:fans?|fan speed|overclock(?:ing)?|gpu|voltage|xmp|clock offsets?|power limit)\b", normalized)
+        if fan_request and (source != "voice" or (asr_confidence or 0) >= .85):
+            preset = {"regular":"Regular", "standard":"Regular", "turbo":"Turbo",
+                      "full blast":"Full Blast"}[fan_request[1]]
+            routed = {"decision":"EXECUTE", "intent":"set_fan_preset",
+                      "slots":{"fan_preset":preset}, "confidence":1.0}
+        elif hardware and re.search(r"\b(?:gpu memory|vram|video memory)\b", normalized):
+            routed = {"decision":"EXECUTE", "intent":"memory_status", "confidence":1.0}
+        elif hardware and (re.search(r"\b(?:what|which|can|how|is|are|did|do|does|why|show|status|check|never|not|don't|should|current)\b|\?", normalized)
+                           or re.search(r"\b(?:fans?|voltage|overclock(?:ing)?|xmp|clock offsets?|power limit)\b", normalized)):
+            routed = {"decision":"EXECUTE", "intent":"hardware_status", "confidence":1.0}
+        else:
+            routed = self.engine.route(text)
+            if routed.get("intent") == "set_fan_preset":
+                routed = {"decision":"EXECUTE", "intent":"hardware_status", "confidence":1.0}
         decision = routed.get("decision", "NOOP")
         intent = routed.get("intent", "none")
         slots = routed.get("slots") or {}
@@ -2938,8 +2958,19 @@ class AncillaService:
         elif intent == "diagnose_pc":
             result = self._act_diagnose_pc()
             msg = result["summary"]
+        elif intent == "hardware_status":
+            snapshot = self.gpu.snapshot() if self.gpu is not None else {}
+            gpu = snapshot.get("sample", {})
+            fans = (gpu.get("fans") or {}).get("values", [])
+            rpm = ", ".join(f"fan {item['index']+1} at {item['duty']}%" for item in fans)
+            board = bool(self.fans and self.fans.snapshot().get("available"))
+            msg = (f"{gpu.get('name', 'GPU unavailable')} · {gpu.get('temperature_c', '?')} °C · "
+                   f"{rpm or 'fan duty unavailable'} · ASUS presets {'available' if board else 'unavailable'}. "
+                   "No settings changed. Use Tuner & Fans for GPU changes.")
+            result = {"ok": True, "controller": snapshot.get("controller", {}).get("state"),
+                      "asus_available": board}
         elif intent == "set_fan_preset":
-            preset = slots.get("fan_preset") or "Turbo"
+            preset = slots.get("fan_preset")
             if self.fans is not None:
                 try:
                     job = self.fans.request(preset)
@@ -2949,6 +2980,7 @@ class AncillaService:
                     result = {"ok": False, "error": str(exc)}
                     msg = f"Fan preset '{preset}' failed: {exc}"
             else:
+                result = {"ok": False}
                 msg = f"Routed fan preset '{preset}' (open Tuner & Fans)."
         elif intent.startswith("nav_"):
             tab_label = intent.replace("nav_", "").upper()

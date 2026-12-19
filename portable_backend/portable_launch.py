@@ -14,8 +14,8 @@ import urllib.request
 import webbrowser
 
 APPLICATION_ID = "DEUS_TASK_MANAGER_PORTABLE"
-BUILD_ID = "DEUS_TM_0124_20261217"
-VERSION = "0.12.4"
+BUILD_ID = "DEUS_TM_0130_20261218"
+VERSION = "0.13.0"
 DEFAULT_PORT = 8768
 ASSETS = ("index.html", "suite.js", "suite.css", "portable_ui.js")
 BUNDLE = Path(__file__).resolve().parent
@@ -194,6 +194,19 @@ def show_error(message, quiet=False):
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv == ["--check-controllers"]:
+        # Import packaged providers without opening any GPU or launching helpers.
+        import ancilla_service, boards, gpu_broker, gpu_control, gpu_trial, platform_review
+        providers = [ancilla_service.AncillaService, boards.board_fans, gpu_broker.serve_controller,
+                     gpu_control.GPUControl, gpu_trial.measure, platform_review.Review]
+        print(json.dumps({"build_id": BUILD_ID, "controllers": [fn.__module__ for fn in providers]}))
+        return 0
+    if argv[:1] == ["--gpu-broker"]:
+        import gpu_broker
+        return gpu_broker.main(argv[1:])
+    if argv[:1] == ["--gpu-trial"]:
+        import gpu_trial
+        return gpu_trial.main(argv[1:])
     if argv == ["--internal-nvml-probe"]:
         import portable_monitor
         return int(portable_monitor.nvml_probe_main() or 0)

@@ -1,5 +1,6 @@
 """Offline Edge regression check. Run with Python + Playwright, no hardware commands."""
 import json
+import os
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -17,21 +18,23 @@ def run():
 
         gpu = dict(request_token="fixture", apex_available=True, apex_limits_w=[450, 460, 470, 480],
                    controller={"state": "NOT_ENABLED"}, competing_controllers=[], sample={
+                       "name": "NVIDIA test adapter", "driver": "simulated",
                        "available": True, "temperature_c": 40, "utilization_percent": 0,
                        "power": {"current_w": 450, "default_w": 450, "limits_w": [150, 480]},
                        "core_offset": {"current": 0}, "memory_offset": {"current": 0},
                        "vram_total_bytes": 24*2**30, "vram_used_bytes": 2**30,
-                       "fans": {"values": [{"policy": 0, "duty": 30}]}})
+                       "fans": {"limits_percent":[30,100], "values": [{"index":0, "policy":0, "duty":30}, {"index":1, "policy":0, "duty":32}]}})
         def respond(route):
             req = route.request
             if not req.url.startswith("http://localhost/"):
                 return route.abort()
             name = req.url.split("localhost/")[1].split("?")[0]
-            if name in ("suite.js", "suite.css", "index.html"):
+            if name in ("suite.js", "suite.css", "index.html", "portable_ui.js"):
                 return route.fulfill(path=str(ROOT / name))
             if name == "api/ancilla/status":
                 return route.fulfill(json={"request_token": "fixture", "base_state": base})
             if name == "api/gpu":
+                gpu["controller"]["go_cooling"] = False
                 gpu["controller"]["state"] = base["gpu_controller_state"]
                 return route.fulfill(json=gpu)
             if name == "api/gpu/command":
@@ -144,6 +147,18 @@ def run():
         page.wait_for_function("document.getElementById('gpu-controller-state').textContent.includes('READY')")
         assert workload.input_value() == "AI Work"
         assert "480 W / +45 MHz" in page.locator("#apex-plan").inner_text()
+        assert page.locator("#gpu-cooling").is_visible()
+        assert page.locator("#gpu-manual").is_visible()
+        assert page.locator(".fan-control-panel").is_visible()
+        assert page.locator("#fan-go").is_enabled()
+        if os.environ.get("BS_CAPTURE_FIXTURE"):
+            page.set_viewport_size({"width":1300, "height":860})
+            page.locator('.tuner-links [data-section="GPU fans"]').click()
+            page.wait_for_timeout(500)
+            page.screenshot(path=os.environ["BS_CAPTURE_FIXTURE"])
+        page.locator("#fan-go").click()
+        page.wait_for_timeout(250)
+        assert commands[-1] == {"action":"fan_max","acknowledge_risk":True}
         before = len(commands)
         page.locator("#gpu-risk").check()
         assert page.locator("#gpu-tune").is_disabled()

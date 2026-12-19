@@ -1,6 +1,6 @@
-# BS Task Manager 0.12.4 — Ancilla AI & Tuner Quick-Start Guide
+# BS Task Manager 0.13.0 — Ancilla AI & Tuner Quick-Start Guide
 
-**Zero-install, zero-cloud, 0 MiB GPU VRAM Windows hardware dashboard.**  
+**Local Windows x64 monitoring with optional GPU and motherboard controls.**
 BrainSlayer OS · DNAi Task Manager Suite · EMP Software (Estrella Metal Productions)
 
 ---
@@ -26,7 +26,7 @@ BrainSlayer OS · DNAi Task Manager Suite · EMP Software (Estrella Metal Produc
 
 In **Customize**, move **Disk activity** to place the entire pane. Under **Drives in Disk activity**, choose which drives appear and in what order. Select **Storage details** to open the full drive view.
 
-Use **Hardware** for individual device views and **Cooling & 3D Rig** for sensor readings. **GPU fans** opens the same cooling readout in this portable version. It cannot set fan speeds, overclock the GPU or raise power limits.
+Use **Hardware** for device details and **Cooling & 3D Rig** for sensors. The **GPU fans** shortcut now opens the cooling controls in both formats.
 
 ## Read local AI activity
 
@@ -116,7 +116,16 @@ Scroll the page or use the section links to jump between **Ancilla** and **Profi
 
 Select **Normal** under **Tuning & Overclocking Options** to turn off Ancilla Autopilot and workload hygiene, release the timer request and restore Windows CPU settings saved during this session. Windows then manages scheduling. Check the restore receipt for any pending settings. GPU settings and fan curves have their own controls.
 
-The public ZIP and installer provide GPU monitoring only. With a separate local controller, **Gaming OC** and **Apex Tuning** open the relevant test. Merely choosing a test leaves the hardware unchanged.
+The portable ZIP and the installer use the same controller. Start at **Tuner & Fans**.
+
+1. Select the NVIDIA adapter in **Manual GPU**. Check the device, live limits and temperature. Close any other fan or overclock controller before requesting a change.
+2. Enable the GPU controller. Approve the Windows prompt if one appears. Enabling alone leaves settings untouched. The dashboard stays open while the controller monitors its own session.
+3. Choose **Firmware Auto** to return the GPU fans to automatic operation. **GO** requests 100% target duty on every supported fan. Manual fixed duty uses the driver bounds, a 50% application floor and a 15-minute lease. Duty and RPM are different measurements.
+4. For manual tuning, review the displayed driver and application limits, confirm the risk and apply. Check the readback receipt. A queued request has no verified effect yet. The **Stock** reset requests factory power, zero offsets and automatic cooling.
+5. **Motherboard fans** uses an installed, signed ASUS FanProfile helper and FanStore curves. Configure Fan Xpert in Armoury Crate first. Regular, Turbo and Full Blast are vendor presets. The app reports saved curves separately from physical fan speed. A preset may persist after exit. Use ASUS software to recover a custom curve.
+6. Try “Are my fans on Turbo?” for status. “Set ASUS fans to Turbo” is an explicit command. Direct GPU overclocking requires the dashboard. Voice recognition requires a supported Windows language and microphone.
+
+**Automatic GPU profiles** require an idle, cool GPU and space for the workload. The worker runs from the app using the installed NVIDIA CUDA driver. Cancellation stops only the temporary trial. Check stock readback before considering a result.
 
 - **Gaming** compares GPU core offsets of 0, +15, +30 and +45 MHz at factory power using synthetic FP32 work. Confirm actual game performance separately.
 - **Math & Science** uses an FP64 test. The older Math and Science names dispatch to this combined profile.
@@ -124,13 +133,13 @@ The public ZIP and installer provide GPU monitoring only. With a separate local 
 - **AI Work → Efficiency** compares 100%, 95%, 90% and 85% of factory power at stock clocks. An eligible lower cap needs at least 3% less measured board power with at most 3% median and 5% p90 slowdown in both phases of every paired round.
 - **AI Work baseline** is a separate manual preset. It restores factory power, stock clocks and automatic fans.
 
-AI tests use synthetic FP16 prompt processing and decoding with FP64 reference samples. They cannot certify real model throughput or long-term stability. Close competing utilities and unload GPU workloads. Start from stock on an idle, cool card. Save work before testing. Overclocking can increase heat and cause instability or data loss. Check the stock restoration receipt before applying a candidate. Measured settings require a second, explicit command.
+The worker compares every element of two synthetic matrix products against exactly representable reference values. AI Work uses FP16 inputs with FP32 accumulation. The timings describe these shapes only. They cannot predict token throughput, frame rate or long-term stability. Save work first. Accepting a measured setting takes a separate action. Driver, OS and power failures can defeat software recovery.
 
 **Low Latency** is the Windows CPU policy also known as the Apex stance. Autopilot cannot start an overclock. **Lock Manual GPU Settings** protects the GPU from stance changes. CPU ratios, RAM profiles, drive firmware and disk write caching are outside these controls.
 
 ### Tuner Options
 
-- **GPU Base State** shows **Monitor only** in both the portable ZIP and the installer. These builds can show GPU readings, but they omit GPU and fan controls, including **Lock Manual GPU Settings**. Applying a stance leaves GPU clocks, power limits and fan curves unchanged.
+- **GPU Base State** shows the controller state. Keep **Lock Manual GPU Settings** checked to isolate manual adjustments. An accepted manual change re-engages the lock. Unlocking only permits linked presets after the controller is enabled.
 - **Run Workload Hygiene with stance** *(unchecked by default)*: Optionally trims background working-set RAM and lowers background process priority classes alongside a stance change (tracked separately from base-state tuning).
 
 ### AI Autopilot (Opt-In Toggle, Off by Default)
@@ -141,7 +150,7 @@ When enabled, **AI Autopilot** evaluates telemetry every **4 seconds** with a **
 - **Prolonged idle** (< 8% CPU and < 10% GPU for ≥ 60 s) → **Cryo**
 - **Elevated thermals** (CPU ≥ 84 °C or GPU ≥ 80 °C while load < 30%) → **Balanced**
 
-Autopilot can use GPU activity to choose a Windows CPU profile. Both public builds leave GPU and fan settings unchanged.
+Autopilot uses workload signals to choose a Windows stance. When explicitly unlocked and enabled, the controller can also request the linked GPU preset. Autopilot does not initiate a GPU sweep.
 
 ### `0-FX BENCH` (Zero-Overhead Mode)
 
@@ -156,7 +165,20 @@ BS Task Manager never modifies Vcore / voltages, BIOS multipliers, DDR5 timings,
 ## Part 3 — Portable Build Notes (Out-of-the-Box vs. Hardware-Dependent)
 
 - **Works out of the box on any Windows x64 PC:** CPU/RAM/disk/network/process telemetry, Ancilla Command Deck & offline voice, Process X-Ray, Base-State stances (`Apex` / `Balanced` / `Cryo` / `Restore Baseline`), Workload Hygiene, opt-in AI Autopilot, `0-FX BENCH`, and Color Themes.
-- **Hardware- or host-dependent (read-only / optional in portable mode):**
+- **Hardware and host dependencies**
   - **Live NVIDIA GPU readback** requires an installed NVIDIA driver (NVML).
   - **CPU package temperatures** require an already-running LibreHardwareMonitor or OpenHardwareMonitor WMI provider.
-  - **Motherboard fan-curve writes and direct GPU hardware controls** are not bundled in the standalone portable copy because it installs no kernel drivers or scheduled helpers.
+  - **ASUS presets** require the vendor components above. Other board adapters, custom curve editing and AMD or Intel GPU writes remain unavailable.
+
+## CPU and RAM comparison
+
+Open **CPU & RAM** in the tuner. Wait for the board, BIOS and slot data. Save a baseline before changing modules. Compare after a restart using the same app data directory. A match covers reported fields only. The firmware values do not establish channel wiring, XMP compatibility, voltage at the die or memory stability. The last seven days of WHEA and unexpected restart counts are diagnostic context. Unknown counts remain unknown.
+
+CPU ratio, CPU voltage, memory voltage, frequency, timings and XMP changes require a separately qualified vendor or firmware interface. This version does not program those settings. For a manual stock check, record existing firmware settings, select the board's CPU defaults and automatic memory settings, save, reboot and compare. Keep mixed kits separate during fault isolation. Use the board manual for a failed POST.
+
+## Recovery
+
+- Cancel active trials before closing. Use **Firmware Auto** or a deliberate **Stock** reset, then verify the live settings. **Normal** restores Windows policy independently.
+- Choose **Settings → Exit this Task Manager** to stop the server. Closing a browser tab alone can leave it running. The controller attempts to restore session-owned offsets and power and release manual GPU fans when its parent exits.
+- If recovery is uncertain, inspect the vendor utility before continuing. The local GPU session directory under %LOCALAPPDATA%\DeusTaskManager\GPU contains before snapshots and receipts. Keep its contents private. An interrupted session can require explicit stock reset. No saved overclock is replayed automatically.
+- Keep the prior release available. Exit this version before switching back. Use a separate folder for portable versions. A program downgrade cannot undo a firmware setting.

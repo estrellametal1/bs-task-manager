@@ -125,10 +125,3 @@ class PortableTelemetry(Telemetry):
                     self.current["cpu_sensors"] = sensors
                 last_sensor = time.monotonic()
             self.stop.wait(.1)
-
-    def graphics_snapshot(self):
-        with self.lock:
-            return {"sample": dict(self.current.get("gpu", {})), "history": list(self.gpu_history),
-                    "controller": {"state": "NOT_CONFIGURED",
-                        "reason": "No qualified hardware-control provider is configured in this portable copy."},
-                    "presets": {}, "controls_available": False}

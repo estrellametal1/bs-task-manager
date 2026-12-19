@@ -3,7 +3,7 @@ import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "portable_backend"))
 from gpu_workloads import (AI, FP64, AI_CAPS, PHASES, WORKLOADS, canonical_profile,
                            ai_limits, idle_for_sweep, select_ai_candidate)
 

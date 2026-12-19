@@ -89,7 +89,8 @@ class GpuLinkTests(unittest.TestCase):
         self.gpu.request.assert_not_called()
 
     def test_manual_operations_relock_only_after_queue_acceptance(self):
-        for action, profile in (("apply", None), ("reset", "Stock"), ("preset", "Quiet"), ("tune", "Gaming")):
+        for action, profile in (("apply", None), ("reset", "Stock"), ("preset", "Quiet"), ("tune", "Gaming"),
+                                ("fan_max", None), ("fan_auto", None)):
             with self.subTest(action=action):
                 self.set_lock(False)
                 cmd = {"action": action, "acknowledge_risk": True}

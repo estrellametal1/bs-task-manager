@@ -4,7 +4,7 @@ from pathlib import Path
 import sys
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "portable_backend"))
 from gpu_workloads import APEX, APEX_OFFSETS, OWNER_WORKLOADS, WORKLOADS, apex_limits, select_apex_candidate
 
 

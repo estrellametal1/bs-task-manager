@@ -57,7 +57,7 @@ Var Params
 !define MUI_ICON "@APP@\_internal\ancilla_bin\bs_task_manager.ico"
 !define MUI_UNICON "@APP@\_internal\ancilla_bin\bs_task_manager.ico"
 !define MUI_ABORTWARNING
-!define MUI_WELCOMEPAGE_TEXT "Install the portable Windows x64 hardware dashboard for your user account.$\r$\n$\r$\nPython is included. Project connections start unconfigured. Hardware controls, optional drivers, services, and scheduled tasks are not installed."
+!define MUI_WELCOMEPAGE_TEXT "Install the portable Windows x64 hardware dashboard for your user account.$\r$\n$\r$\nPython is included. Project connections start unconfigured. NVIDIA tuning and ASUS fan controls require supported vendor software. No drivers or scheduled tasks are installed."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_COMPONENTS

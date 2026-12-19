@@ -22,11 +22,14 @@ import threading
 import time
 
 from portable_gpu import PortableTelemetry
+from gpu_control import GPUControl
+from boards import board_fans
+from platform_review import Review
 from system_metrics import SystemMetrics, read_ai_activity
 
 APPLICATION_ID = "DEUS_TASK_MANAGER_PORTABLE"
-BUILD_ID = "DEUS_TM_0124_20261217"
-VERSION = "0.12.4"
+BUILD_ID = "DEUS_TM_0130_20261218"
+VERSION = "0.13.0"
 HERE = Path(__file__).resolve().parent
 ASSETS = {"index.html": "text/html; charset=utf-8",
           "suite.js": "text/javascript; charset=utf-8",
@@ -70,7 +73,7 @@ def default_data_dir():
     return home / "data"
 
 
-def build_ancilla():
+def build_ancilla(gpu, fans):
     """Graceful Ancilla v2 wiring: never raises, never claims unavailable assets."""
     try:
         import ancilla_service
@@ -83,7 +86,7 @@ def build_ancilla():
         if exe is None or model is None:
             return None, {"available": False,
                           "reason": "Ancilla engine or model asset is not bundled."}
-        service = ancilla_service.AncillaService(exe_path=exe, model_path=model)
+        service = ancilla_service.AncillaService(gpu=gpu, fans=fans, exe_path=exe, model_path=model)
         return service, None
     except Exception as error:  # pragma: no cover - defensive by design
         return None, {"available": False, "reason": f"Ancilla service unavailable: {type(error).__name__}"}
@@ -98,10 +101,14 @@ class Runtime:
         self.app_token = secrets.token_urlsafe(32)
         self.asset_pins = asset_hashes()
         self.started_at = stamp()
-        self.ancilla, self.ancilla_note = build_ancilla()
+        self.gpu = GPUControl()
+        self.review = Review(self.data_dir)
+        self.fans = board_fans(self.data_dir)
+        self.ancilla, self.ancilla_note = build_ancilla(self.gpu, self.fans)
 
     def start(self):
         self.telemetry.start()
+        self.gpu.start()
         self.system.start()
 
     def stop(self):
@@ -110,6 +117,7 @@ class Runtime:
                 self.ancilla.stop()
             except Exception:
                 pass
+        self.gpu.stop.set()
         self.telemetry.stop.set()
         self.system.stop.set()
         deadline = time.monotonic() + 30
@@ -128,8 +136,8 @@ class Runtime:
                 "pid": os.getpid(), "executable": str(Path(sys.executable).resolve()),
                 "data_dir": str(self.data_dir), "started_at": self.started_at,
                 "asset_hashes": self.asset_pins, "app_token": self.app_token,
-                "controls_available": False, "work_integrations_configured": False,
-                "ancilla_available": self.ancilla is not None,
+                "controls_available": self.gpu.snapshot()["sample"].get("available", False) or self.fans.snapshot()["available"], "work_integrations_configured": False,
+                "user_fan_control": self.fans.snapshot()["available"], "ancilla_available": self.ancilla is not None,
                 "architecture": "Windows x64",
                 "cpu_temperature": "Requires an existing readable hardware-sensor provider"}
 
@@ -142,9 +150,9 @@ class Runtime:
         return {"application_id": APPLICATION_ID, "application_name": "BS Task Manager",
                 "portable": {"build_id": BUILD_ID, "version": VERSION, "data_dir": str(self.data_dir),
                              "work_integrations_configured": False,
-                             "hardware_controls_configured": False},
+                             "hardware_controls_configured": True},
                 "sampled_at": at, "hardware": hardware, "system": system,
-                "gpu_control": self.telemetry.graphics_snapshot(),
+                "gpu_control": self.gpu.snapshot(),
                 "coverage": {"missing_products": None, "products_complete": None,
                              "output_channels_complete": None, "multiplicity_frames_complete": None},
                 "campaign_state": "NOT_CONFIGURED", "replay_ok": False, "checkpoint": None,
@@ -156,7 +164,7 @@ class Runtime:
                 "worst_intertwining": None, "worst_orthogonality": None,
                 "backend_note": "Portable hardware monitoring; no scientific evidence sources configured.",
                 "run_path": None, "checkpoint_age_seconds": None, "warnings": [],
-                "evidence_collection_error": None, "fan_profiles": {}, "fan_control": "NOT_CONFIGURED"}
+                "evidence_collection_error": None, "fan_profiles": self.fans.snapshot(), "fan_control": "ASUS_PRESETS" if self.fans.snapshot()["available"] else "UNAVAILABLE"}
 
 
 class Server(ThreadingHTTPServer):
@@ -247,11 +255,13 @@ def handler_for(runtime, port):
             elif route == "/api/ai/activity":
                 self._reply(200, read_ai_activity())
                 return
+            elif route == "/api/platform":
+                inventory = runtime.system.snapshot().get("hardware_inventory") or {}
+                self._reply(200, runtime.review.snapshot(inventory))
             elif route == "/api/gpu":
-                self._reply(200, runtime.telemetry.graphics_snapshot())
+                self._reply(200, runtime.gpu.snapshot(include_token=True))
             elif route == "/api/fans":
-                self._reply(200, {"available": False, "configured": False,
-                                  "reason": "No qualified fan-control provider is configured in this portable copy."})
+                self._reply(200, runtime.fans.snapshot(include_token=True))
             elif route == "/api/ancilla/status":
                 # Loopback-only snapshot; include_token=True hands the local UI
                 # its per-process X-Deus-Ancilla-Token CSRF credential.
@@ -308,16 +318,58 @@ def handler_for(runtime, port):
                 return None
 
         def do_POST(self):
+            body = self._read_body()
+            if body is None:
+                return
             if not self._local_host():
                 self._reply(403, {"error": "Loopback Host required"})
                 return
             host = self.headers.get("Host")
             same_origin = self.headers.get("Origin") == f"http://{host}"
-            body = self._read_body()
-            if body is None:
-                return
             if not same_origin:
                 self._reply(403, {"error": "Same-origin loopback request required"})
+                return
+            if self.path in ("/api/gpu/command", "/api/fans/preset"):
+                fan = self.path == "/api/fans/preset"
+                service = runtime.fans if fan else runtime.gpu
+                header = "X-Deus-Fan-Token" if fan else "X-Deus-Token"
+                if not secrets.compare_digest(self.headers.get(header, "").encode(), service.token.encode()):
+                    self._reply(403, {"error": "Invalid hardware request token"})
+                    return
+                try:
+                    if self.headers.get_content_type() != "application/json":
+                        self._reply(415, {"error": "JSON required"})
+                        return
+                    if len(body) > (256 if fan else 2048):
+                        raise ValueError("Bounded JSON object required")
+                    job = json.loads(body)
+                    if not isinstance(job, dict) or (fan and set(job) != {"preset"}):
+                        raise ValueError("Invalid hardware command")
+                    if fan:
+                        result = service.request(job["preset"])
+                    elif ancilla is not None:
+                        result = ancilla.request_gpu_control(job)
+                    else:
+                        result = service.request(job)
+                    self._reply(202, result)
+                except (ValueError, TypeError, KeyError) as exc:
+                    self._reply(400, {"error": str(exc)})
+                except Exception as exc:
+                    self._reply(409, {"error": str(exc)})
+                return
+            if self.path == "/api/platform/baseline":
+                if not secrets.compare_digest(self.headers.get("X-Deus-App-Token", "").encode(),
+                                              runtime.app_token.encode()):
+                    self._reply(403, {"error": "Application token required"})
+                    return
+                if self.headers.get_content_type() != "application/json" or body != b"{}":
+                    self._reply(400, {"error": "Expected empty JSON object"})
+                    return
+                try:
+                    inventory = runtime.system.snapshot().get("hardware_inventory") or {}
+                    self._reply(200, runtime.review.snapshot(inventory, save=True))
+                except (OSError, ValueError) as exc:
+                    self._reply(409, {"error": str(exc)})
                 return
             if self.path == "/api/app/exit":
                 if not secrets.compare_digest(self.headers.get("X-Deus-App-Token", "").encode("utf-8"),
@@ -386,7 +438,7 @@ def handler_for(runtime, port):
                 except (OSError, RuntimeError) as error:
                     self._reply(409, {"error": str(error)})
                 return
-            self._reply(405, {"error": "This portable copy has no configured hardware-control provider."})
+            self._reply(404, {"error": "Unknown command."})
     return Handler
 
 
