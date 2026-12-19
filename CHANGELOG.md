@@ -1,4 +1,4 @@
-# BS Task Manager 0.13.5 private candidate
+# BS Task Manager 0.13.5
 
 - Performance fits four hardware plots across wide windows. Live lanes, queue depth, per-lane decode rates, requests and estimated hourly output share the existing local data sources. Taller windows also show lane context. Selecting an AI chart opens Work & Agents.
 - Work & Agents puts live activity beside Token history. The standard chart heights and page width are capped. Expand still enlarges history on request.

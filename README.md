@@ -3,7 +3,7 @@
 **A zero-install, zero-cloud Windows hardware dashboard with a soul.**
 BrainSlayer OS · DNAi Task Manager Suite · EMP Software (Estrella Metal Productions)
 
-**0.13.5 compact dashboard candidate** · [Changes and qualification](CHANGELOG.md)
+**[Download BS Task Manager 0.13.5 for Windows x64](https://github.com/estrellametal1/bs-task-manager/releases/tag/v0.13.5)** · [Changes and qualification](CHANGELOG.md)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-ff5533)]()
 
 [![License](https://img.shields.io/badge/license-MIT-a9b5c5)](LICENSE)
