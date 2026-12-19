@@ -377,13 +377,29 @@ def restore_owned(gpu, original, applied):
         raise RecoveryRequired(", ".join(conflicts))
 
 
+def curve_matches(sample, duty, count):
+    fans = sample["fans"]["values"]
+    return len(fans) == count and all(f.get("policy")==1 and f.get("target_duty",f.get("duty"))==duty for f in fans)
+
+
+def write_curve_target(gpu, duty, count):
+    gpu.set_fans(duty)
+    after = gpu.probe()
+    if not curve_matches(after, duty, count):
+        raise RuntimeError("Fan curve target not confirmed")
+    return after
+
+
 def serve_controller(gpu, spec, directory, publish):
+    from gpu_policy import curve_duty
+    curve, target, fan_count = None, None, 0
+    changed_at = 0.0
     original, owned = None, None
     touched_fans, manual_deadline, seen = False, None, set()
     go = False
     emit = publish
     def publish(value):
-        emit({**value, "go_cooling": go, "manual_lease_expires": manual_deadline})
+        emit({**value, "fan_curve":curve, "curve_target":target, "go_cooling": go, "manual_lease_expires": manual_deadline})
     needs_recovery, failure = False, None
     # A measured pair is usable only for the very next command in this controller.
     candidate, upper_stock, last_id = None, None, None
@@ -419,11 +435,24 @@ def serve_controller(gpu, spec, directory, publish):
                          "settings": restored,
                          "reason": "Apex guard restored stock clocks and power"})
                 continue
+            if curve is not None and not (unsafe or conflict or time.time() >= manual_deadline):
+                # A lease cannot be renewed by the sampler. A competing policy,
+                # missing fan or failed readback returns all fans to firmware.
+                try:
+                    if not curve_matches(sample,target,fan_count):
+                        raise RuntimeError("Fan policy changed")
+                    demand = curve_duty(curve,sample)
+                    if demand>target or (demand<target and time.monotonic()-changed_at>=5):
+                        sample = write_curve_target(gpu,demand,fan_count)
+                        target, changed_at = demand, time.monotonic()
+                except (OSError, ValueError, RuntimeError, TypeError, KeyError):
+                    lost = True
             if touched_fans and (unsafe or lost or conflict or manual_deadline and time.time() >= manual_deadline):
                 gpu.set_fans(None)
                 if not fan_targets(gpu.probe(), False):
                     raise RecoveryRequired("Firmware fan readback mismatch")
                 go = touched_fans = False
+                curve = target = None
                 manual_deadline = None
                 publish({"state": "FIRMWARE_FANS_RESTORED", "id": last_id,
                          "reason": "Temperature guard" if unsafe else "Lost fan control" if lost else
@@ -451,14 +480,47 @@ def serve_controller(gpu, spec, directory, publish):
                         action = job.get("action")
                         if needs_recovery and action != "reset":
                             raise RecoveryRequired("Uncertain prior settings; only explicit stock reset admitted")
-                        if action not in {"fan_max","fan_auto","reset","preset","apply","tune"}:
+                        if action not in {"fan_max","fan_auto","reset","preset","apply","tune","fan_curve"}:
                             raise ValueError("Unknown controller action")
                         atomic(directory/f"BEFORE_{last_id}.json", {"action": action, "sample": sample})
+                        if curve is not None and action not in {"fan_auto", "fan_max", "reset", "fan_curve"}:
+                            raise ValueError("Return GPU fans to Auto before changing clocks or starting a test")
+                        if action=="fan_curve":
+                            if set(job)!={"id","token","at","action","settings","acknowledge_risk"}:
+                                raise ValueError("Unexpected curve arguments")
+                            if go or owned or upper_stock or (not curve and not fan_targets(sample,False)):
+                                raise ValueError("Return to firmware fans and finish clock changes before using a curve")
+                            draft=job["settings"]
+                            requested=curve_duty(draft, sample)
+                            count=len(sample["fans"]["values"])
+                            publish({"state":"PREPARED","id":last_id})
+                            touched_fans=True
+                            try:
+                                after=write_curve_target(gpu,requested,count)
+                            except Exception as ex:
+                                curve=target=manual_deadline=None
+                                try:
+                                    gpu.set_fans(None)
+                                    if not fan_targets(gpu.probe(),False):
+                                        raise RuntimeError("No Auto readback")
+                                    touched_fans=False
+                                except Exception as recovery:
+                                    raise RecoveryRequired("Check GPU fan restoration") from recovery
+                                raise RuntimeError("Curve failed. Firmware restored") from ex
+                            curve,target,fan_count = draft,requested,count
+                            changed_at=time.monotonic()
+                            manual_deadline=time.time()+900
+                            receipt={"state":"APPLIED_READBACK_VERIFIED", "id":last_id, "after":after,
+                                     "fan_curve":curve,"curve_target":target}
+                            atomic(directory/f"RECEIPT_{last_id}.json",receipt)
+                            publish(receipt)
+                            continue
                         if action in {"fan_max", "fan_auto"}:
                             if set(job) != {"id", "token", "at", "action", "acknowledge_risk"}:
                                 raise ValueError("Fan-only commands accept no other settings")
                             publish({"state": "PREPARED", "id": last_id})
                             result = set_cooling(gpu, sample, action == "fan_max")
+                            curve = target = None
                             go = touched_fans = action == "fan_max" and result["state"] == "APPLIED_READBACK_VERIFIED"
                             manual_deadline = None
                             atomic(directory/f"RECEIPT_{last_id}.json", {**result, "go_cooling": go})
@@ -504,6 +566,7 @@ def serve_controller(gpu, spec, directory, publish):
                         if result["state"] == "APPLIED_READBACK_VERIFIED":
                             needs_recovery = False
                             if action == "reset":
+                                curve = target = None
                                 original = owned = None
                             else:
                                 original = original or previous
@@ -546,6 +609,7 @@ def serve_controller(gpu, spec, directory, publish):
         except Exception as error:
             publish({"state": "RECOVERY_REQUIRED", "final": True, "error": str(error)})
             raise
+        curve = target = None
         go, manual_deadline = False, None
         publish({"state": "CONTROLLER_FAILED" if failure else "STOPPED", "error": failure,
                  "firmware_fan_restoration_attempted": touched_fans,

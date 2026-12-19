@@ -2063,7 +2063,7 @@ class AncillaService:
         """Forward the authenticated dashboard command unchanged to its existing broker."""
         if self.gpu is None:
             raise RuntimeError("No GPU controller configured")
-        if not isinstance(value, dict) or value.get("action") not in ("apply", "preset", "tune", "reset", "fan_max", "fan_auto"):
+        if not isinstance(value, dict) or value.get("action") not in ("apply", "preset", "tune", "reset", "fan_max", "fan_auto", "fan_curve"):
             return self.gpu.request(value)
         with self._gpu_policy_lock:
             return self._submit_gpu_job(value, manual=True)

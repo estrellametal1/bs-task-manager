@@ -165,3 +165,41 @@ def apply_transaction(gpu, settings, *, apex_w=None):
             except Exception:
                 pass
         return {"state": "FAILED", "error": str(error), "before": before, "rollback": rollback}
+
+
+def curve_duty(points, probe):
+    """Validate a complete curve and interpolate the requested integer duty."""
+    import math
+    if not isinstance(points, list) or not 2 <= len(points) <= 8:
+        raise ValueError("A curve needs two to eight temperature and duty pairs")
+    fans = probe.get("fans") or {}
+    bounds = fans.get("limits_percent")
+    if (not isinstance(bounds, (tuple,list)) or len(bounds) != 2 or
+            not all(type(v) in (int,float) and math.isfinite(v) for v in bounds) or
+            not 0 <= bounds[0] <= 100 <= bounds[1] or not fans.get('values')):
+        raise ValueError("GPU fan target limits unavailable")
+    prev_t, prev_d = 19, max(50, bounds[0])
+    for pair in points:
+        if type(pair) is not list or len(pair) != 2 or any(type(v) is not int for v in pair):
+            raise ValueError("Use integer temperature and duty pairs")
+        t, d = pair
+        if not (prev_t < t <= 79 and prev_d <= d <= 100):
+            raise ValueError("Require increasing temperatures and nondecreasing supported fan speeds")
+        if t >= 75 and d < 90:
+            raise ValueError("Raise high temperature cooling")
+        prev_t, prev_d = pair
+    if points[0][0] > 50 or prev_d != 100:
+        raise ValueError("Start at or below 50 C and reach full duty by 79 C")
+    temp = probe.get("temperature_c")
+    if type(temp) not in (float,int) or not 0 < temp < 80:
+        raise ValueError("Curve requires a current GPU temperature below 80 C")
+    def target(at):
+        if at <= points[0][0]:
+            return points[0][1]
+        for (x,y),(nx,ny) in zip(points,points[1:]):
+            if at <= nx:
+                return math.ceil(y+(ny-y)*(at-x)/(nx-x))
+        return 100
+    if target(74) < 80:
+        raise ValueError("Curve must reach at least 80% by 74 C")
+    return target(temp)

@@ -1,3 +1,11 @@
+# BS Task Manager 0.13.5 private candidate
+
+- Performance fits four hardware plots across wide windows. Live lanes, queue depth, per-lane decode rates, requests and estimated hourly output share the existing local data sources. Taller windows also show lane context. Selecting an AI chart opens Work & Agents.
+- Work & Agents puts live activity beside Token history. The standard chart heights and page width are capped. Expand still enlarges history on request.
+- Tuner & Fans combines Ancilla, trial setup and manual controls in one collapsible console. A common cooling toolbar supports GPU, motherboard and paired requests. The GPU must confirm the target before the app requests a paired motherboard change.
+- The editable GPU curve uses a 15-minute lease and individual fan readback. Quiet and custom curves are GPU-only. The supported ASUS adapter has Standard, Turbo and Full Speed. ASUS changes persist independently.
+- GPU and board command paths were tested with simulations. Hardware-specific stability, live overclocking, voltage writes and a trained tuning model have not been qualified.
+
 # BS Task Manager 0.13.4 local candidate
 
 - Work & Agents now opens with a rolling 60-second line chart using the same renderer as Performance. Toggle individual metrics or switch to Lane lines for per-lane speeds. Retained Cards and Lane bars.

@@ -1751,3 +1751,147 @@ footer{white-space:normal;max-height:3.9em;overflow:auto;text-overflow:clip;over
  #sensors-page .sensor-table :is(th,td){padding:5px;font-size:11px}
  #sensors-page .sensor-table th:nth-child(2){width:18%}
 }
+
+/* Compact Tuner & Fans. A single workspace, showing one tool at a time. */
+#tuning-page .bs-console,#tuning-page #gpu-cooling{padding:13px 15px;gap:7px;flex:0 0 auto}
+#tuning-page .bs-console{display:flex;flex-direction:column}
+#tuning-page .bs-console :is(h3,p),#gpu-cooling h3{margin:0}
+#tuning-page .bs-console .panel,.fan-control-panel.panel{padding:0;border:0;box-shadow:none;background:none;min-height:0}
+#tuning-page .bs-console :is(.ancilla-tuner-panel,.ancilla-opt-row,.control-state,.tuner-status,.profile-section){margin:4px 0}
+#tuning-page .bs-console .profile-section{border:none;padding:0}
+.bs-tabs,.bs-fours,.cool-matrix,.cool-point,.bs-shared{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.bs-tabs button,.bs-fours button{flex:1 1 85px;font-size:13px;min-height:34px;padding:5px 7px}
+.bs-tabs [aria-expanded=true]{background:var(--panel-well);color:var(--cyan);border-color:currentColor}
+.bs-tabs [aria-expanded=true]::after{content:"  ▾"}
+#tuning-page .bs-drawer,#mode-hardware{margin:2px 0;padding:5px 0;border-top:1px solid var(--line)}
+#tuning-page .bs-drawer>summary,#mode-hardware>summary{color:var(--muted);cursor:pointer;font-size:13px;font-weight:600}
+#tuning-page .bs-drawer[open]>summary{color:var(--cyan);margin:3px 0 9px}
+#tuning-page .bs-console .mode-picker{display:flex;gap:7px;flex-wrap:wrap}
+#tuning-page .bs-console .mode-picker button{flex:1;padding:7px;text-align:center}
+#tuning-page .bs-body :is(.control-state,.note,.tune-note,.tuner-status),#tuning-page #gpu-cooling .note{font-size:12px;line-height:1.32}
+.bs-risk{padding:7px 0}.bs-risk input{vertical-align:middle}
+#gpu-cooling .cool-result{font-size:12px;line-height:1.4;color:var(--cyan)}
+#gpu-cooling .cool-result:empty{display:none}
+#gpu-cooling #cool-scope{margin-left:auto;font-size:12px}
+#gpu-cooling .cool-matrix{display:grid;grid-template-columns:1fr 1.1fr;gap:15px}
+#fan-chart{display:block;contain:size;width:100%;height:162px;border-radius:7px;background:var(--panel-well)}
+.cool-editor{display:grid;gap:6px;min-width:0}
+.cool-point{display:grid;grid-template-columns:1fr 1fr;min-width:0}
+.cool-point label{display:flex;align-items:center;gap:3px;min-width:0}
+.cool-point input{flex:1;accent-color:var(--cyan);width:60%;min-width:0;padding:0}
+.cool-point output{width:42px;font-size:12px;font-variant-numeric:tabular-nums;text-align:right}
+#curve-note{margin:8px 0}
+#tuning-page .bs-console #auto-controls{margin:0;gap:8px}
+#tuning-page .bs-console .ancilla-profile-row{margin:5px 0}
+#tuning-page .bs-console .ancilla-profile-row button{padding:6px 3px}
+#tuning-page .bs-console .ancilla-readout-strip{margin:4px 0}
+#tuning-page .bs-console #gpu-controller-state{color:var(--muted);font-size:11px;padding:3px 0}
+#tuning-page .bs-console #gpu-enable:disabled{display:none}
+#tuning-page .bs-console .bs-shared:empty{display:none}
+#tuning-page .bs-console .bs-shared button{font-size:12px;padding:5px 8px}
+@media(max-width:842px){
+ #gpu-cooling .cool-matrix{grid-template-columns:minmax(0,1fr)}
+ #tuning-page .bs-fours{display:grid;grid-template-columns:1fr 1fr}
+ #tuning-page .bs-tabs button{flex-basis:95px}
+ #tuning-page #gpu-cooling #cool-scope{margin:0}
+}
+
+/* Measure charts by useful plotting area. Never grow them to fill a monitor. */
+#performance-page>.page-heading,#performance-page .performance-grid{
+ width:100%;max-width:1740px;margin-inline:auto;box-sizing:border-box;min-width:0
+}
+#performance-page .perf-charts.r10-cpu-charts:not(.r10-logical-view){
+ flex:0 0 auto;align-content:start;grid-auto-rows:auto;max-height:none
+}
+#performance-page .perf-charts.r10-cpu-charts>.chart>canvas{flex:1 1 auto;height:clamp(78px,10vh,108px)}
+#performance-page .disk-traces canvas{flex:1 1 auto;height:clamp(75px,9vh,100px)}
+#performance-page .perf-charts.r10-cpu-charts .r10-cpu-footer{font-size:10px;line-height:1.2}
+#performance-page .perf-ai{order:2;display:none;gap:7px;min-width:0;flex:none}
+#performance-page .perf-ai button.panel{
+ padding:7px 10px;display:grid;grid-template-rows:auto auto auto;gap:4px;
+ min-width:0;max-width:100%;height:auto;box-sizing:border-box;text-align:left;letter-spacing:0;
+ font-size:13px;text-transform:none;white-space:normal;color:var(--text);font-weight:400;line-height:1.25
+}
+#performance-page .perf-ai button:hover,#performance-page .perf-ai button:focus-visible{border-color:var(--cyan);transform:none}
+.perf-ai canvas{width:100%;height:clamp(82px,10vh,116px);contain:size;margin:0;display:block}
+.ai-brief,.ai-caption{display:flex;align-items:center;gap:7px;min-width:0;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden}
+.ai-brief{justify-content:space-between}
+.ai-brief b{color:var(--cyan);font-size:12px;overflow:hidden;text-overflow:ellipsis}
+.ai-caption{color:var(--muted);font-size:11px;gap:9px}
+.busy-label{color:#36e0ff}.queue-label{color:#ffae50}
+.perf-ai button:nth-child(2) b,.perf-ai button:nth-child(4) b{color:#58eda4}
+.perf-ai button:nth-child(3) b{color:#c092ff}
+@media(min-width:1260px){
+ #performance-page .perf-charts.r10-cpu-charts:not(.r10-logical-view),
+ #performance-page .perf-charts.r10-cpu-charts.r10-logical-view{
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;grid-auto-flow:row dense
+ }
+ #performance-page .perf-charts.r10-cpu-charts>.chart.wide-chart:not(.disk-group){grid-column:auto}
+ #performance-page .perf-charts.r10-cpu-charts.r10-logical-view>#perf-cpu-pane{grid-column:1/-1}
+ #performance-page .r10-cpu-grid{grid-template-columns:repeat(8,minmax(0,1fr))}
+ #performance-page .perf-charts.r10-cpu-charts>.chart>canvas{height:clamp(76px,9vh,110px)}
+ #performance-page .perf-charts.r10-cpu-charts #perf-cpu-chart{height:clamp(64px,7.3vh,96px)}
+ #performance-page .perf-charts.r10-cpu-charts .r10-cpu-view-label select{width:105px}
+ #performance-page .perf-charts.r10-cpu-charts .r10-cpu-heading{flex-wrap:nowrap}
+ #performance-page .perf-charts.r10-cpu-charts .r10-cpu-footer{gap:0 6px}
+ #performance-page .perf-charts.r10-cpu-charts>.chart,#performance-page .perf-charts.r10-cpu-charts>#perf-cpu-pane{padding:6px 8px;gap:3px}
+}
+@media(min-width:1260px) and (min-height:705px){
+ #performance-page .perf-ai{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media(max-height:850px){
+ #performance-page .perf-charts.r10-cpu-charts>.chart>canvas,#performance-page .disk-traces canvas{height:70px}
+ #performance-page .perf-charts.r10-cpu-charts #perf-cpu-chart{height:60px}
+ #performance-page .perf-ai button.panel{gap:2px;padding:5px 8px}
+ .perf-ai canvas{height:74px}
+}
+#science-page>.ai-content,#science-page>.page-heading{width:100%;box-sizing:border-box;max-width:1390px;margin-inline:auto}
+#science-page>.ai-content{display:grid;gap:10px;align-items:start;grid-template-columns:minmax(0,1fr)}
+#science-page>.ai-content>.panel{padding:10px 12px}
+#science-page>.ai-content>.panel:last-child,#science-page .tm-expanded{grid-column:1/-1}
+@media(min-width:1260px){
+ #science-page>.ai-content{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+#science-page .tm-engine:has([data-view=work][aria-pressed=true]) .ai-stats{display:none}
+#science-page .tm-engine .ai-stats{gap:4px}
+#science-page .ai-stats>div{padding:3px 7px}
+#science-page .ai-stats strong{font-size:15px}
+#science-page .tm-engine h3{font-size:14px;margin:0;overflow-wrap:anywhere}
+#science-page .tm-engine .row{flex-wrap:wrap;gap:2px 9px}
+#science-page .tm-engine .mgr-view{margin:5px 0}
+#science-page .wa-live canvas{height:clamp(110px,14vh,148px)}
+#science-page .wa-key{gap:4px 6px;margin-top:6px}
+#science-page .wa-key button{min-height:25px;padding:3px 6px;flex-wrap:wrap}
+#science-page .tm-history:not(.tm-expanded) .tm-plot{grid-template-rows:clamp(90px,11vh,120px) 20px}
+#science-page .tm-head,#science-page .tm-controls,#science-page .tm-tools{gap:5px}
+#science-page .tm-history .tm-stats{margin:6px 0 4px;gap:6px 18px}
+#science-page .tm-history .tm-stat strong{font-size:17px}
+#science-page .tm-history button{min-height:25px;padding:3px 7px}
+#science-page .tm-history .tm-detail,#science-page .tm-history .tm-legend,#science-page .tm-history .tm-status{margin-top:5px;line-height:1.3}
+#science-page .tm-history .tm-status{margin-bottom:0}
+#science-page .tm-history .tm-title{font-size:15px}
+#science-page .tm-history .tm-bucket{padding-inline:0}
+
+#performance-page .perf-feed{grid-column:1/-1;display:flex;align-items:center;gap:14px;margin:0;padding:0 4px;min-width:0;min-height:18px;
+ background:none;border:0;border-radius:2px;color:var(--muted);box-shadow:none;letter-spacing:0;font-size:12px;text-transform:none;font-weight:400}
+.perf-feed strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text)}
+.perf-feed span{flex:none}
+.perf-feed span:last-child{margin-left:auto;color:var(--cyan)}
+.perf-ai canvas{background:var(--panel-well,#080f1b);border-radius:3px}
+.perf-ai .perf-context{display:none;grid-column:1/-1;gap:7px}
+.perf-context .lane-chip{flex:1;min-width:0;max-width:330px;display:grid;gap:3px;grid-template-columns:minmax(0,1fr);font-size:11px;
+ padding:6px 9px;text-align:left;color:var(--muted);letter-spacing:0;text-transform:none;line-height:1.25;font-weight:400}
+.perf-context .lane-chip>span:first-child{display:flex;justify-content:space-between;color:var(--text);font-size:12px}
+.perf-context progress{height:4px;width:100%;display:block}
+@media(min-height:1110px),(min-height:850px) and (max-height:989px){
+ .perf-ai .perf-context:not(:empty){display:flex}
+}
+@media(max-width:1259px){
+ #science-page>.ai-content,#science-page>.page-heading{max-width:800px}
+}
+@media(max-width:720px){
+ #performance-page .perf-charts.r10-cpu-charts:not(.r10-logical-view){grid-template-columns:minmax(0,1fr)}
+ #performance-page .disk-traces{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
+#science-page .tm-engine{align-self:stretch}

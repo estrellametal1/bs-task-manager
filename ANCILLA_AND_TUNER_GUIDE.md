@@ -1,4 +1,4 @@
-# BS Task Manager 0.13.4 — Ancilla AI & Tuner Quick-Start Guide
+# BS Task Manager 0.13.5 — Ancilla AI & Tuner Quick-Start Guide
 
 **Local Windows x64 monitoring with optional GPU and motherboard controls.**
 BrainSlayer OS · DNAi Task Manager Suite · EMP Software (Estrella Metal Productions)
@@ -101,7 +101,7 @@ Ask **How much memory is free?** for available RAM, or **How much VRAM is free?*
 
 ## Part 2 — Operating the Tuner (`Tuner & Fans` Tab)
 
-Open **Tuner & Fans** to access the **⚡ Ancilla Base-State & AI Auto-Tuner**. It uses in-process Win32 APIs (`powrprof` for power plans, `ntdll`/`winmm` for kernel timer resolution on a dedicated thread, and `GetSystemCpuSetInformation` / EcoQoS for hybrid P/E-core steering) with zero PowerShell/powercfg subprocesses and `0 MiB VRAM`.
+Open **Tuner & Fans** to access the **Tuning & overclocking** console. Switch between **Ancilla AI**, **Auto-tune**, **Manual GPU** and **CPU & RAM**. Select the open section again to collapse it. Ancilla provides local policy controls. It uses in-process Win32 APIs (`powrprof` for power plans, `ntdll`/`winmm` for kernel timer resolution on a dedicated thread, and `GetSystemCpuSetInformation` / EcoQoS for hybrid P/E-core steering) with zero PowerShell/powercfg subprocesses and `0 MiB VRAM`.
 
 Scroll the page or use the section links to jump between **Ancilla** and **Profiles & Automatic Tuner**. After applying a stance, check the **Before → After** receipt to see which changes took effect.
 
@@ -114,13 +114,15 @@ Scroll the page or use the section links to jump between **Ancilla** and **Profi
 
 ### Everyday use and hardware tuning
 
-Select **Normal** under **Tuning & Overclocking Options** to turn off Ancilla Autopilot and workload hygiene, release the timer request and restore Windows CPU settings saved during this session. Windows then manages scheduling. Check the restore receipt for any pending settings. GPU settings and fan curves have their own controls.
+Select **Normal** under **Tuning & overclocking** to turn off Ancilla Autopilot and workload hygiene, release the timer request and restore Windows CPU settings saved during this session. Windows then manages scheduling. Check the restore receipt for any pending settings. GPU settings and fan curves have their own controls.
 
 The portable ZIP and the installer use the same controller. Start at **Tuner & Fans**.
 
 1. Select the NVIDIA adapter in **Manual GPU**. Check the device, live limits and temperature. Close any other fan or overclock controller before requesting a change.
 2. Enable the GPU controller. Approve the Windows prompt if one appears. Enabling alone leaves settings untouched. The dashboard stays open while the controller monitors its own session.
-3. Choose **Firmware Auto** to return the GPU fans to automatic operation. **GO** requests 100% target duty on every supported fan. Manual fixed duty uses the driver bounds, a 50% application floor and a 15-minute lease. Duty and RPM are different measurements.
+3. Use **Cooling** to set a target. **Firmware Auto** releases the GPU fans to firmware and requests ASUS Standard for a paired change. **Quiet** is available for the GPU alone. **Turbo** runs the GPU curve for 15 minutes and requests ASUS Turbo when paired. **Full Blast** requests 100% GPU duty and ASUS Full Speed for the selected devices. The paired path waits for GPU readback before requesting ASUS. Check both receipts if one device fails. The board may retain its setting after the GPU returns to automatic.
+   - Expand **GPU fan curve** for four temperature and duty points. The preview includes 80% at 74 °C. Adjacent points interpolate linearly. Applying a GPU curve starts a 15-minute session. Use Firmware Auto to release it early. At the thermal stop the controller attempts to return control to firmware.
+   - The displayed duty is a target. Check the fans and temperatures separately. A competing GPU utility can block GPU changes. A successful request does not guarantee safe temperatures or stability.
 4. For manual tuning, review the displayed driver and application limits, confirm the risk and apply. Check the readback receipt. A queued request has no verified effect yet. The **Stock** reset requests factory power, zero offsets and automatic cooling.
 5. **Motherboard fans** uses an installed, signed ASUS FanProfile helper and FanStore curves. Configure Fan Xpert in Armoury Crate first. Regular, Turbo and Full Blast are vendor presets. The app reports saved curves separately from physical fan speed. A preset may persist after exit. Use ASUS software to recover a custom curve.
 6. Try “Are my fans on Turbo?” for status. “Set ASUS fans to Turbo” is an explicit command. Direct GPU overclocking requires the dashboard. Voice recognition requires a supported Windows language and microphone.
@@ -168,7 +170,7 @@ BS Task Manager never modifies Vcore / voltages, BIOS multipliers, DDR5 timings,
 - **Hardware and host dependencies**
   - **Live NVIDIA GPU readback** requires an installed NVIDIA driver (NVML).
   - **CPU package temperatures** require an already-running LibreHardwareMonitor or OpenHardwareMonitor WMI provider.
-  - **ASUS presets** require the vendor components above. Other board adapters, custom curve editing and AMD or Intel GPU writes remain unavailable.
+  - **ASUS presets** require the vendor components above. Other board adapters, custom motherboard curve editing and AMD or Intel GPU writes remain unavailable.
 
 ## CPU and RAM comparison
 

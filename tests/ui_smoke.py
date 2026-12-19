@@ -24,6 +24,7 @@ def run():
                        "core_offset": {"current": 0}, "memory_offset": {"current": 0},
                        "vram_total_bytes": 24*2**30, "vram_used_bytes": 2**30,
                        "fans": {"limits_percent":[30,100], "values": [{"index":0, "policy":0, "duty":30}, {"index":1, "policy":0, "duty":32}]}})
+        fan_test = dict(reject=False, board_error=False)
         def respond(route):
             req = route.request
             if not req.url.startswith("http://localhost/"):
@@ -57,8 +58,19 @@ def run():
                 gpu["controller"]["go_cooling"] = False
                 gpu["controller"]["state"] = base["gpu_controller_state"]
                 return route.fulfill(json=gpu)
+            if name == "api/fans":
+                return route.fulfill(json=dict(available=True, request_token="fixture"))
+            if name == "api/fans/preset":
+                commands.append(req.post_data_json)
+                if fan_test['board_error']:
+                    return route.fulfill(status=503,json=dict(error='simulated board failure'))
+                return route.fulfill(json=dict(ok=True))
             if name == "api/gpu/command":
                 commands.append(req.post_data_json)
+                if commands[-1]["action"] in ("fan_max", "fan_auto", "fan_curve"):
+                    gpu["controller"]["id"] = str(len(commands))
+                    base["gpu_controller_state"] = "FAILED" if fan_test['reject'] else "APPLIED_READBACK_VERIFIED"
+                    return route.fulfill(json={"state":"QUEUED","id":str(len(commands))})
                 return route.fulfill(json={"state": "QUEUED"})
             if name == "api/ancilla/command":
                 data = req.post_data_json
@@ -114,6 +126,14 @@ def run():
         page.locator("#wa-trend").wait_for()
         page.wait_for_function("()=>+document.querySelector('#wa-trend').dataset.points>0")
         assert page.locator('#wa-trend').get_attribute('data-traces')=='4'
+        for w,h in [(1920,1000),(2560,1370),(1440,800),(3840,2160)]:
+            page.set_viewport_size(dict(width=w,height=h))
+            a=page.locator('.tm-engine').bounding_box()
+            b=page.locator('#tm-history').bounding_box()
+            assert a['x']+a['width']<b['x'] and abs(a['y']-b['y'])<2 and b['width']<=700
+            assert page.locator('#wa-trend').bounding_box()['height']<=150
+            assert page.locator('.tm-plot').bounding_box()['height']<=165
+        page.set_viewport_size(dict(width=960,height=720))
         page.locator('button[data-view=lines]').click()
         assert page.locator('#wa-trend').get_attribute('data-traces')=='1'
         page.locator('button[data-view=cards]').click()
@@ -171,6 +191,13 @@ def run():
         page.locator("#startup-filter").select_option("off")
         assert page.locator("#startup-list .startup-entry").count()==2
         page.locator("#tab-tuning").click()
+        page.locator("#tune-ancilla").wait_for()
+        assert page.locator("#gpu-manual").is_hidden()
+        page.locator("#tune-hand").click()
+        page.locator("#gpu-manual").wait_for()
+        page.locator("#tune-hand").click()
+        assert page.locator("#gpu-manual").is_hidden()
+        page.locator("#tune-test").click()
         workload = page.locator("#tune-profile")
         assert workload.locator("option").all_text_contents() == ["Gaming", "Math & Science", "AI Work"]
         workload.select_option(label="AI Work")
@@ -179,6 +206,8 @@ def run():
         workload.select_option(label="Math & Science")
         assert "FP64" in page.locator("#tune-description").inner_text()
         assert not commands
+        page.locator("#tune-ancilla").click()
+        page.locator("#ai-options-more summary").click()
         lock = page.locator("#ancilla-gpu-lock")
         lock.uncheck()
         page.wait_for_function("document.querySelector('#ancilla-ro-gpu').textContent.includes('Unlocked')")
@@ -191,17 +220,17 @@ def run():
         page.wait_for_function("document.querySelector('#ancilla-autopilot').getAttribute('aria-pressed') === 'true'")
         assert [x.get("action") for x in commands] == ["set_gpu_lock", "set_stance", "toggle_autopilot"], commands
         assert "respect_manual_gpu" not in commands[1]
-        for width, height in [(1920,1080),(1366,768),(960,640),(810,580),(720,600),(390,760)]:
+        for width, height in [(1920,1080),(2560,1440),(3840,2160),(1366,768),(960,640),(810,580),(720,600),(390,760)]:
             page.set_viewport_size(dict(width=width,height=height))
             page.wait_for_timeout(250)
             result = page.evaluate("""()=>{
                 const root=document.getElementById('tuning-page'),mark=document.getElementById('bs-brand-emblem');
                 const frame=mark.getBoundingClientRect(),image=mark.querySelector('canvas,svg').getBoundingClientRect();
                 root.scrollTop=root.scrollHeight;
-                const last=root.querySelector('.fan-control-panel').getBoundingClientRect();
-                return [root.scrollWidth<=root.clientWidth+1, root.scrollTop>0,
+                const last=root.querySelector('#mode-hardware').getBoundingClientRect();
+                return [root.scrollWidth<=root.clientWidth+1, root.scrollTop>0||root.scrollHeight<=root.clientHeight+2,
                  last.bottom<=root.getBoundingClientRect().bottom+2,
-                 [...root.querySelectorAll('.panel')].every(e=>e.scrollHeight<=e.clientHeight+2),
+                 [...root.querySelectorAll('.panel')].every(e=>!e.offsetWidth||e.scrollHeight<=e.clientHeight+2),
                  image.top>=frame.top && image.bottom<=frame.bottom && image.width<=frame.width,
                  document.documentElement.scrollWidth<=innerWidth]
             }""")
@@ -214,7 +243,7 @@ def run():
         page.evaluate("document.body.classList.remove('nav-collapsed')")
         assert page.locator(".perf-charts > .disk-group").count() == 1
         assert page.locator("#disk-traces canvas:visible").count() == 4
-        for width, height in [(1920,1080),(1366,768),(1280,720),(931,973),(960,720),(800,720),(760,720)]:
+        for width, height in [(1920,1080),(2560,1440),(3840,2160),(1366,768),(1280,720),(931,973),(960,720),(800,720),(760,720)]:
             page.set_viewport_size(dict(width=width,height=height))
             page.wait_for_timeout(220)
             result = page.evaluate("""()=>{
@@ -224,6 +253,16 @@ def run():
                         charts.length===8,charts.every(c=>c.width>90&&c.height>=50&&c.bottom<=box.bottom+1)]
             }""")
             assert all(result), (width, height, result)
+            if width>=1366:
+                size=page.locator('#perf-cpu-pane').bounding_box()
+                assert size['width']<=440 and size['height']<200, size
+                assert page.locator('.perf-ai canvas:visible').count()==4
+                if height>=1110:
+                    page.locator('.perf-context .lane-chip').first.wait_for()
+                    assert '95%' in page.locator('.perf-context .lane-chip').first.inner_text()
+                page.wait_for_function("()=>document.querySelector('#perf-ai-tokens').dataset.points==='60'")
+                assert page.locator('#perf-ai-speed').get_attribute("data-points")!='0'
+                assert page.locator('.perf-ai').evaluate("e=>e.getBoundingClientRect().bottom<=document.querySelector('#performance-page').getBoundingClientRect().bottom")
         page.locator("#perf-customize").click()
         page.locator('[data-key="disks"] [data-step="-1"]').click()
         page.locator('[data-key="disk:PhysicalDrive1"] [data-step="-1"]').click()
@@ -254,22 +293,52 @@ def run():
         page.keyboard.press("Escape")
         base["gpu_controller_state"] = "READY"
         page.locator("#tab-tuning").click()
+        page.locator("#tune-test").click()
         page.locator("#mode-apex").click()
         page.wait_for_function("document.getElementById('gpu-controller-state').textContent.includes('READY')")
         assert workload.input_value() == "AI Work"
         assert "480 W / +45 MHz" in page.locator("#apex-plan").inner_text()
         assert page.locator("#gpu-cooling").is_visible()
-        assert page.locator("#gpu-manual").is_visible()
-        assert page.locator(".fan-control-panel").is_visible()
+        assert page.locator("#gpu-manual").is_hidden()
+        assert page.locator(".bs-fours button").count()==4
+        page.select_option("#cool-scope","gpu")
+        page.locator("#cool-curve summary").click()
+        page.wait_for_function("()=>document.querySelector('#fan-chart')?.getAttribute('aria-label')?.includes('74°C → 80%')")
+        assert "74°C → 80%" in page.locator("#fan-chart").get_attribute("aria-label")
+        page.locator("#cool-curve summary").click()
         assert page.locator("#fan-go").is_enabled()
         if os.environ.get("BS_CAPTURE_FIXTURE"):
             page.set_viewport_size({"width":1300, "height":860})
-            page.locator('.tuner-links [data-section="GPU fans"]').click()
+            page.locator('#gpu-cooling').scroll_into_view_if_needed()
             page.wait_for_timeout(500)
             page.screenshot(path=os.environ["BS_CAPTURE_FIXTURE"])
+        page.once("dialog", lambda d: d.accept())
         page.locator("#fan-go").click()
         page.wait_for_timeout(250)
         assert commands[-1] == {"action":"fan_max","acknowledge_risk":True}
+        page.wait_for_function("()=>document.querySelector('#cool-result').textContent.includes('GPU target verified')")
+        page.select_option("#cool-scope","both")
+        assert page.locator("#fan-quiet").is_disabled()
+        page.once("dialog",lambda d:d.accept())
+        page.locator("#fan-turbo").click()
+        page.wait_for_function("()=>document.querySelector('#cool-result').textContent.includes('GPU verified.')")
+        page.wait_for_timeout(150)
+        assert commands[-2]==dict(action="fan_curve",settings=[[40,70],[60,82],[74,96],[79,100]],acknowledge_risk=True)
+        assert commands[-1]==dict(preset="Turbo")
+        fan_test.update(board_error=True)
+        page.once("dialog",lambda d:d.accept())
+        page.locator("#fan-auto").click()
+        page.wait_for_function("()=>document.querySelector('#cool-result').textContent.includes('simulated board failure')")
+        assert commands[-1]==dict(preset="Regular")
+        fan_test.update(reject=True,board_error=False)
+        start=len(commands)
+        page.once("dialog",lambda d:d.accept())
+        page.locator("#fan-go").click()
+        page.wait_for_function("()=>document.querySelector('#cool-result').textContent.includes('ASUS command withheld')")
+        assert len(commands)==start+1 and commands[-1]["action"]=="fan_max"
+        base["gpu_controller_state"]="READY"
+        page.evaluate("()=>gpuRefresh()")
+        assert page.locator("#gpu-risk").is_visible()
         before = len(commands)
         page.locator("#gpu-risk").check()
         assert page.locator("#gpu-tune").is_disabled()

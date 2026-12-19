@@ -3,7 +3,7 @@
 **A zero-install, zero-cloud Windows hardware dashboard with a soul.**
 BrainSlayer OS · DNAi Task Manager Suite · EMP Software (Estrella Metal Productions)
 
-**0.13.4 hardware control candidate** · [Changes and qualification](CHANGELOG.md)
+**0.13.5 compact dashboard candidate** · [Changes and qualification](CHANGELOG.md)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-ff5533)]()
 
 [![License](https://img.shields.io/badge/license-MIT-a9b5c5)](LICENSE)
@@ -64,6 +64,12 @@ For complete commands, voice modes, Process X-Ray details, and Tuner stances, se
 ![Tuner showing GPU cooling controls with simulated data](docs/images/ancilla-cooling.png)
 
 The screenshot uses simulated devices. It demonstrates navigation and controls only.
+
+## Performance and local AI activity
+
+On a wide screen, select an AI plot to open **Work & Agents**. Active lanes and queue depth share a count scale. Decode plots each lane in tokens per second, with the aggregate in the heading. Requests shows the counter and the change between samples. Token history estimates output in one-minute buckets using locally observed speeds. Gaps mark missing readings. Live samples move left over sixty seconds. The full history view offers longer ranges and explicit expansion.
+
+In **Tuner & Fans**, the four cooling buttons use the selected target. Paired changes verify the GPU first. Check both results because either device can retain its own state. Quiet and the adjustable curve are GPU-only. **Manual GPU** expands and collapses the manual controls.
 
 ## Windows views and privacy
 

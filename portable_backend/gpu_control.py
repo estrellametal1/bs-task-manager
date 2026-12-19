@@ -122,6 +122,10 @@ class GPUControl:
                 process = psutil.Process(state["pid"])
                 if abs(process.create_time()-state["created"]) > .01 or time.time()-state["updated_at"] > 52 and state["state"] in {"TUNING", "PREPARED"}:
                     raise ValueError("Controller identity/sample stale")
+                if state.get("fan_curve"):
+                    fans = (value["sample"].get("fans") or {}).get("values") or []
+                    targets = {f.get("target_duty") for f in fans if f.get("policy")==1}
+                    state["curve_target"] = next(iter(targets)) if len(targets)==1 else None
                 value["controller"] = state
             except (OSError, ValueError, KeyError, psutil.Error) as error:
                 value["controller"] = {"state": "UNAVAILABLE", "error": str(error)}
@@ -228,9 +232,14 @@ class GPUControl:
         if action == "cancel":
             atomic(self.directory/"CANCEL", {"requested_at": time.time()})
             return {"state": "CANCELLATION_REQUESTED"}
+        if action == "fan_curve":
+            from gpu_policy import curve_duty
+            if set(value) != {"action","settings","acknowledge_risk"}:
+                raise ValueError("A curve accepts only points and explicit confirmation")
+            curve_duty(value["settings"], self.sample)
         if action in {"fan_max", "fan_auto"} and set(value) != {"action", "acknowledge_risk"}:
             raise ValueError("Fan-only commands accept no other settings")
-        if action not in {"apply", "preset", "reset", "tune", "fan_max", "fan_auto"} or value.get("acknowledge_risk") is not True:
+        if action not in {"apply", "preset", "reset", "tune", "fan_max", "fan_auto", "fan_curve"} or value.get("acknowledge_risk") is not True:
             raise ValueError("Supported action and explicit risk acknowledgment required")
         if state == "RECOVERY_REQUIRED" and action != "reset":
             raise ValueError("Uncertain rollback: only explicit Stock reset is admitted")

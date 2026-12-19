@@ -4,7 +4,7 @@
  * another PC, and adds the portable identity + clean-exit panel. */
 (() => {
  'use strict';
- document.title='BS Task Manager 0.13.4';
+ document.title='BS Task Manager 0.13.5';
  // Performance, Work & Agents and AI Evidence use the shared local views.
  // Settings keeps its Color Theme controls; only the owner-specific policy
  // block is replaced with portable-safe copy.
@@ -22,7 +22,7 @@
   ]){const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=value;if(label==='CPU thermals')dd.id='suite-sensor-state';body.append(dt,dd)}}}
   const box=document.createElement('section');box.className='panel';
   const label=document.createElement('h3');label.textContent='Portable application';
-  const value=document.createElement('p');value.className='note';value.textContent='BS Task Manager 0.13.4 · Windows x64 · local loopback server';
+  const value=document.createElement('p');value.className='note';value.textContent='BS Task Manager 0.13.5 · Windows x64 · local loopback server';
   const stop=document.createElement('button');stop.type='button';stop.classList.add('ancilla-only');stop.textContent='Exit this Task Manager';
   stop.onclick=async()=>{stop.disabled=true;try{
    const response=await fetch('/api/health',{cache:'no-store'});const health=await response.json();
@@ -81,5 +81,5 @@
   review(false);
  }
  const footer=document.querySelector('footer');
- if(footer)footer.textContent='BS Task Manager 0.13.4 · Local only · CPU 1 s · GPU 2 s';
+ if(footer)footer.textContent='BS Task Manager 0.13.5 · Local only · CPU 1 s · GPU 2 s';
 })();

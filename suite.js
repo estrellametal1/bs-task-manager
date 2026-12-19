@@ -2124,6 +2124,103 @@ function initAIWork(){
  const excluded=new Set(['free','watts']),stream=[];
  let mode='work',engineID='',pinnedAt=null,lastLegend='',shown=[],lastEnd=0;
  try{const pick=localStorage.getItem('bs-live-view');if(modes.some(([k])=>k===pick))mode=pick}catch{}
+ // The overview and Work & Agents share one in-memory 60 s sample buffer.
+ const deck=node('section','','perf-ai');
+ deck.setAttribute('aria-label','Local AI activity');
+ const panels={};
+ const summaryBar=node('button','','perf-feed'),model=node('strong','Work & Agents'),gpuInfo=node('span','');
+ summaryBar.type='button';summaryBar.append(model,gpuInfo,node('span','Work & Agents  ›'));
+ summaryBar.onclick=()=>selectPage('science');deck.append(summaryBar);
+ const spotlight=node('div','','perf-context');spotlight.setAttribute('aria-label','Lane context usage');
+ for(const [id,label] of [['busy','Active lanes'],['speed','Decode'],['requests','Requests'],['tokens','Token history']]){
+  const tile=node('button','','panel'),head=node('span','','ai-brief'),name=node('strong',label);
+  const value=node('b','—'),canvas=node('canvas',''),info=node('span','','ai-caption');
+  tile.type='button';tile.title='Open Work & Agents';canvas.id='perf-ai-'+id;canvas.setAttribute('aria-hidden','true');
+  tile.onclick=()=>selectPage('science');
+  head.append(name,value);tile.append(head,canvas,info);deck.append(tile);
+  panels[id]={value,canvas,info};
+ }
+ deck.append(spotlight);
+ if(!window.DEUS_READ_ONLY)document.querySelector('.perf-main').append(deck);
+ let hour=[],nextHour=0,hourBusy=false,hourError=false,lastPaint='';
+ async function readHour(){
+  if(hourBusy||Date.now()<nextHour)return;
+  hourBusy=true;nextHour=Date.now()+15000;
+  try{
+   const res=await fetch('/api/ai/history/1h',{cache:'no-store',signal:AbortSignal.timeout(4500)});
+   if(!res.ok)throw Error();
+   const d=await res.json();
+   if(d.period!=='1h'||!Array.isArray(d.bars)||d.storage_error)throw Error();
+   hour=d.bars.filter(r=>perfNumber(r.at)).slice(-60).map(r=>({at:new Date(r.at).toISOString(),
+    count:r.samples>0&&perfNumber(r.estimated)?r.estimated:null}));
+   hourError=false;
+  }catch{hourError=true}
+  finally{hourBusy=false;lastPaint='';if(selectedPage==='performance')overview()}
+ }
+ function overview(){
+  if(document.hidden||!deck.clientWidth)return;
+  readHour();
+  const end=Math.max(Date.now(),stream.at(-1)?.ms||0),list=stream.filter(r=>r.ms>=end-60000);
+  const stamp=[Math.floor(end/1000),list.at(-1)?.ms,deck.clientWidth,deck.clientHeight,devicePixelRatio].join('/');
+  if(lastPaint===stamp)return;
+  lastPaint=stamp;
+  const now=list.length&&end-list.at(-1).ms<=8000?list.at(-1):null;
+  const text=(item,val,details)=>{item.value.textContent=val;item.info.textContent=details;item.info.title=details};
+  const high=(rows,keys)=>4*Math.max(1,Math.ceil(Math.max(0,...rows.flatMap(r=>keys.map(k=>r[k])).filter(perfNumber))/4));
+  const line=(item,series,keys,rows=list,span=60000)=>{
+   item.canvas.dataset.points=String(rows.length);
+   chart(item.canvas.id,rows,series,high(rows,keys),end,span);
+  };
+  const {busy,speed,requests,tokens}=panels;
+  model.textContent=now?[sample?.service?.toUpperCase(),sample?.model].filter(Boolean).join(' · ')||'Local inference':'Local inference · waiting for readings';
+  gpuInfo.textContent=[perfNumber(now?.free)?fmt(now.free)+' GiB free VRAM':'',perfNumber(now?.watts)?fmt(now.watts)+' W GPU':''].filter(Boolean).join('  ·  ');
+  if(matchMedia('(min-height:1110px),(min-height:850px) and (max-height:989px)').matches){
+   const slots=(now&&sample?.available?sample.slots:[]).slice(0,8);
+   while(spotlight.childElementCount>slots.length)spotlight.lastChild.remove();
+   slots.forEach((v,i)=>{
+    let lane=spotlight.children[i];
+    if(!lane){
+     lane=node('button','','lane-chip');lane.type='button';
+     lane.onclick=()=>{laneView('cards');selectPage('science');paint()};
+     const head=node('span',''),bar=node('progress','');
+     head.append(node('b',''),node('span',''));bar.max=100;
+     lane.append(head,bar,node('span',''));spotlight.append(lane);
+    }
+    const [head,bar,caption]=lane.children;
+    const tint=palette[i%palette.length];
+    head.firstChild.style.color=tint;head.firstChild.textContent='Lane '+fmt(v.id);
+    head.lastChild.textContent=v.is_processing?fmt(currentRate(v))+' tok/s':v.state==='idle'?'Idle':v.state||'—';
+    const pct=perfNumber(v.ctx_used)&&perfNumber(v.n_ctx)&&v.n_ctx>0?Math.min(100,Math.max(0,100*v.ctx_used/v.n_ctx)):null;
+    bar.setAttribute('aria-label','Lane '+fmt(v.id)+' context usage');bar.style.accentColor=tint;
+    bar.value=pct??0;bar.style.visibility=pct==null?'hidden':'visible';
+    caption.textContent=pct!=null?(v.is_processing?'Context ':'Last context ')+fmt(pct)+'%':'Context unavailable';
+    lane.title=caption.textContent+(pct!=null?' · '+fmt(v.ctx_used)+' / '+fmt(v.n_ctx)+' tokens':'');
+   });
+  }
+  text(busy,now?fmt(now.active)+' / '+fmt(now.capacity):'—',now?'Active · '+fmt(now.queue)+' queued':'Waiting for local engine');
+  line(busy,[['queue',palette[2]],['active',palette[0]]],['queue','active','capacity']);
+  const ids=[...new Set(list.flatMap(r=>Object.keys(r).filter(k=>k.startsWith('slot'))))].sort((a,b)=>+a.slice(4)-+b.slice(4));
+  const traces=ids.map((k,i)=>[k,palette[i%palette.length]]);
+  if(!ids.length||list.some(r=>!ids.some(k=>perfNumber(r[k]))&&perfNumber(r.decode)))traces.unshift(['decode','#e1e8ff']);
+  traces.sort(([a],[b])=>high(list,[a])-high(list,[b]));
+  text(speed,fmt(now?.decode)+' tok/s',ids.length?'Lane speeds · '+ids.length+' lanes':'Aggregate speed');
+  if(ids.length){
+   speed.info.replaceChildren(...ids.map((k,i)=>{
+    const tag=node('span','L'+k.slice(4)+' '+fmt(now?.[k]));tag.style.color=palette[i%palette.length];return tag;
+   }));
+   if(speed.info.scrollWidth>speed.info.clientWidth) speed.info.textContent=ids.length+' lanes · '+fmt(now?.active)+' active · details ›';
+   speed.info.title=ids.map(k=>'Lane '+k.slice(4)+' · '+fmt(now?.[k])+' tok/s').join('  /  ');
+  }
+  line(speed,traces,traces.map(t=>t[0]));
+  const changes=list.filter(r=>perfNumber(r.requests));
+  text(requests,fmt(now?.total)+' total',changes.length?fmt(changes.reduce((s,r)=>s+r.requests,0))+' observed in 60 s · new per sample':'Waiting for request counts');
+  line(requests,[['requests',palette[3]]],['requests']);
+  const measured=hour.filter(r=>perfNumber(r.count)&&Date.parse(r.at)>=end-3600000);
+  text(tokens,measured.length?'≈ '+fmt(measured.reduce((s,r)=>s+r.count,0)):'—',hourError?'History unavailable · last readings only':'Estimated output per minute · 1 h');
+  line(tokens,[['count',palette[1]]],['count'],hour,3600000);
+  if(now)busy.info.replaceChildren(node('span','Active '+fmt(now.active),'busy-label'),node('span','Queued '+fmt(now.queue),'queue-label'));
+ }
+ new ResizeObserver(()=>{if(selectedPage==='performance')overview()}).observe(deck);
  const currentRate=v=>v.is_processing?v.tok_s:v.state==='idle'?0:null;
  function remember(e){
   if(!e?.available||!perfNumber(e.sampled_at_ms))return;
@@ -2212,7 +2309,7 @@ function initAIWork(){
   plot.setAttribute('aria-label',(single?'Lane speeds':'Workload')+' · 60 s · '+labels.join(' · '));
   plot.dataset.points=String(list.length);plot.dataset.traces=String(visible.length);
   const lead=pinnedAt!=null?when(pinnedAt):stale?'Waiting for feed':'Now';
-  readout.textContent=lead+'  ·  '+(single?'Shared tok/s scale':'Each line uses its own scale. Active lanes use capacity. Requests show the change per sample.')+
+  readout.textContent=lead+'  ·  '+(single?'Shared tok/s scale':'Independent scales · lanes use capacity · new requests per sample')+
    (list.length===1?'  Collecting the next reading…':'');
   if(pinnedAt!=null&&chosenRow){
    const ctx=plot.getContext('2d'),x=34+(plot.clientWidth-44)*(1-(end-pinnedAt)/60000);
@@ -2276,6 +2373,7 @@ function initAIWork(){
  }
  function paint(){
   const rows=observations();
+  if(selectedPage==='performance'){overview();return}
   if(selectedPage==='evidence'){
    info.textContent='Up to 120 samples while this window is open. These show engine activity and process changes. They do not prove task completion or output quality.';
    events.replaceChildren(log.length?table(['Time','Source','Observation'],log):node('p','Waiting for observations.','note'));
@@ -2293,6 +2391,7 @@ function initAIWork(){
   title.textContent=[e.service?.toUpperCase(),e.model].filter(Boolean).join(' · ')||'Local inference';
   state.textContent='Sampled '+when(e.sampled_at_ms);
   message.textContent=e.loading?'Loading model':!e.loaded?'Model not loaded':e.active_slots>0?'Processing requests':e.active_slots===0?'Idle · no active lanes':'Activity unknown';
+  if(mode==='work')message.textContent+=' · '+fmt(e.active_slots)+' / '+fmt(e.slots_total)+' lanes · '+fmt(e.requests_total)+' requests';
   const liveRate=e.aggregate_decode_tok_s??(e.active_slots===0?0:null);
   const values=[['Active lanes',fmt(e.active_slots)+' / '+fmt(e.slots_total)],['Decode',fmt(liveRate)+' tok/s'],['Queued',fmt(e.slots_queued)],['Requests',fmt(e.requests_total)]];
   const gpu=latest?.hardware?.gpu;
@@ -2404,6 +2503,7 @@ function clearApexConsent(){
  $('apex-risk').checked=false;
 }
 function chooseWorkload(name){
+ window.revealTest?.();
  if(gpuPending||gpuState.controller?.state==='TUNING'||!gpuToken)return;
  clearApexConsent();
  $('tune-profile').value=name==='Apex'?'AI Work':name;
@@ -2534,8 +2634,8 @@ function controls(){
  const c=gpuState.controller||{}, state=c.state;
  const remote=Boolean(window.DEUS_READ_ONLY||latest?.phone_view_read_only);
  const available=Boolean(!remote&&gpuToken&&!gpuPending);
- const ready=available&&gpuReady.has(state)&&!gpuState.competing_controllers?.length, risk=$('gpu-risk').checked;
- $('gpu-enable').disabled=!gpuState.sample?.available||!available||!gpuCanEnable.has(state);
+ const ready=available&&gpuReady.has(state)&&!gpuState.competing_controllers?.length&&!c.fan_curve, risk=$('gpu-risk').checked;
+ $('gpu-enable').disabled=!gpuState.sample?.available||!available||!gpuCanEnable.has(state)||!!gpuState.competing_controllers?.length;
  showCooling(available,ready);
  $('gpu-reset').disabled=!available||!!gpuState.competing_controllers?.length||(!gpuReady.has(state)&&!['RECOVERY_REQUIRED','FAILED'].includes(state));
  const profile=$('tune-profile');
@@ -2587,12 +2687,12 @@ function controls(){
  }
  const access=$('preset-access');
  if(access)access.textContent=!gpuToken?'GPU commands unavailable.':gpuState.competing_controllers?.length?'Blocked by '+gpuState.competing_controllers.join(', ')+'.':!gpuReady.has(state)?
-  'Controller: '+(state||'unknown')+'. See Manual GPU control.':!risk?
-  'Accept the risk in Manual GPU control to use presets or measured tuning.':
+  'Controller · '+(state||'unknown'):!risk?
+  'Risk acknowledgement is required for GPU presets and measured tuning.':
   'Manual GPU jobs lock out automatic GPU changes. CPU tuning stays independent.';
- window.refreshGpuLink?.();
+ window.refreshGpuLink?.();window.syncCoolingPanel?.();
 }
-async function gpuCommand(value){if(gpuPending||!gpuToken)return;lastGpuError='';gpuPending=true;controls();try{const r=await fetch('/api/gpu/command',{method:'POST',headers:{'Content-Type':'application/json','X-Deus-Token':gpuToken},body:JSON.stringify(value),signal:AbortSignal.timeout(10000)}),d=await r.json();if(!r.ok)throw Error(d.error||r.status);$('gpu-controller-state').textContent=`${d.state} · no success claim until driver readback`; }catch(e){lastGpuError='Command rejected: '+e.message;$('gpu-controller-state').textContent=lastGpuError;window.setTimeout(()=>gpuRefresh(),5000);return}finally{gpuPending=false;controls()}}
+async function gpuCommand(value){if(gpuPending||!gpuToken)return;lastGpuError='';gpuPending=true;controls();try{const r=await fetch('/api/gpu/command',{method:'POST',headers:{'Content-Type':'application/json','X-Deus-Token':gpuToken},body:JSON.stringify(value),signal:AbortSignal.timeout(10000)}),d=await r.json();if(!r.ok)throw Error(d.error||r.status);$('gpu-controller-state').textContent=`${d.state} · no success claim until driver readback`;return d; }catch(e){lastGpuError='Command rejected: '+e.message;$('gpu-controller-state').textContent=lastGpuError;window.setTimeout(()=>gpuRefresh(),5000);return}finally{gpuPending=false;controls()}}
 const deviceChoice=node('select');
 deviceChoice.id='gpu-device';
 const deviceLabel=node('label','NVIDIA adapter ');
@@ -3835,15 +3935,15 @@ function refreshLink(){
  const cpuMode=base.normal_mode?'Normal':base.stance==='apex'?'Low Latency':base.stance||'Baseline';
  setText('mode-state',known?cpuMode+' · '+(base.autopilot?.enabled?'Ancilla Autopilot':'Windows CPU policy'):'Reading CPU state…');
  setText('mode-note',base.restore_pending?'CPU restore incomplete. Review the receipt before retrying Normal.':owner?
-  'Normal restores the CPU baseline. Gaming and Apex open tests without changing settings. Use Restore Stock for GPU clocks, power and cooling.':
+  'Selecting a workload changes no settings. Review the limits before starting a test.':
   'Normal restores the saved CPU baseline and lets Windows manage scheduling. Hardware overclocking requires the local controller.');
  const pending=Boolean(window.ancillaLockPending);
  if(!pending)lock.checked=stagedLock??(base.respect_manual_gpu!==false);
  lock.disabled=!known||pending||stanceBusy||portable;
  const conflict=gpuState.competing_controllers?.join(', ');
- const ready=Boolean(gpuToken&&gpuReady.has(state)&&!conflict);
+ const ready=Boolean(gpuToken&&gpuReady.has(state)&&!conflict&&!gpuState.controller?.fan_curve);
  const enable=$v('gpu-link-enable');
- enable.hidden=portable||!gpuCanEnable.has(state);
+ enable.hidden=portable||!gpuCanEnable.has(state)||!!gpuState.competing_controllers?.length;
  enable.disabled=$v('gpu-enable').disabled;
  const label=$v('ancilla-ro-gpu');
  let status,detail;
@@ -3859,9 +3959,10 @@ function refreshLink(){
  }else{
   status=base.respect_manual_gpu?'Manual lock':'Unlocked';
   if(!ready)status+=' · '+(conflict?'conflict':gpuCanEnable.has(state)?'offline':'not ready');
-  if(conflict)detail='GPU writes blocked by '+conflict+'. Close the other controller before using GPU presets. CPU profiles remain available.';
+  if(gpuState.controller?.fan_curve)detail='A fan curve is active. Return GPU fans to Firmware Auto before tuning.';
+  else if(conflict)detail='GPU writes blocked by '+conflict+'. Close the other controller before using GPU presets. CPU profiles remain available.';
   else if(state==='FAILED')detail='Last GPU job failed: '+(gpuState.controller?.error||'See the controller readback.')+' Resolve the cause before restoring stock settings.';
-  else if(!gpuToken)detail='GPU control connection unavailable. Check the local dashboard.';
+  else if(!gpuToken)detail='GPU controls unavailable.';
   else if(gpuCanEnable.has(state))detail='Controller off. Enable it, approve Windows, then select a stance. Enabling alone leaves GPU settings unchanged.';
   else if(state==='WAITING_FOR_WINDOWS')detail='Waiting for Windows administrator approval. No preset has been applied.';
   else if(state==='RECOVERY_REQUIRED')detail='Recovery required. Only Restore Stock is available.';
@@ -3874,7 +3975,7 @@ function refreshLink(){
  label.className='ro-v'+(ready&&!lock.checked&&!pending?' good':!ready?' warn':'');
  setText('gpu-link-note',lastGpuError?lastGpuError+' '+detail:detail);
  $v('gpu-link').dataset.warn=String(!ready||!!lastGpuError);
- setText('tuner-scope',portable?'CPU tuning · GPU monitoring only':'Local controls · GPU access requires Windows approval');
+ setText('tuner-scope',portable?'CPU tuning · GPU monitoring only':'Local controls · GPU writes require approval');
  const job=base.gpu_job;
  setText('profile-job',lastGpuError||(job?'Last GPU job · '+job.action+' '+(job.profile||'')+' · '+job.state.replaceAll('_',' '):''));
  const mode=base.normal_mode?'Normal · Windows managed':base.autopilot?.enabled?(base.autopilot.paused?'Autopilot paused':'Autopilot on'):'Manual stance';
@@ -4778,3 +4879,204 @@ function initBootSplash(){
 
 initBootSplash();
 })();
+
+// One cooling strip and one tuning workspace. Reuse the original authenticated
+// actions and status elements, including the individual device receipts.
+function arrangeTuner(){
+ const by=id=>document.getElementById(id),page=by('tuning-page');
+ if(!page||window.DEUS_READ_ONLY||!by('ancilla-tuner-panel')||by('cool-scope'))return;
+ const board=page.querySelector('.fan-control-panel'),cool=by('gpu-cooling');
+ const mode=by('mode-board'),anc=by('ancilla-tuner-panel'),profiles=by('gpu-profiles'),manual=by('gpu-manual');
+ const nav=page.querySelector('.tuner-links'),grid=page.querySelector('.tuner-grid');
+ const btn=(label,id)=>{let b=node('button',label);b.type='button';b.id=id;return b};
+ const drawer=(label,id)=>{let d=node('details','','bs-drawer');d.id=id;d.append(node('summary',label));return d};
+ const tabs=node('div','','bs-tabs'),pick=mode.querySelector('.mode-picker');
+ const auto=btn('Ancilla AI','tune-ancilla'),test=btn('Auto-tune','tune-test'),hand=btn('Manual GPU','tune-hand'),ram=btn('CPU & RAM','tune-ram');
+ const platform=by('platform-review'),hardware=by('mode-hardware');
+ nav.remove();grid.before(mode);mode.classList.add('bs-console');
+ const body=node('div','','bs-body');mode.append(tabs,body,hardware);
+ by('mode-title').textContent='Tuning & overclocking';
+ by('mode-normal').textContent='Normal';by('mode-gaming').textContent='Gaming';by('mode-apex').textContent='AI Work · Apex';
+ tabs.append(by('mode-normal'),auto,test,hand);if(platform)tabs.append(ram);
+ const details=drawer('Profile details & readback','ai-readings');
+ const testing=node('div','','test-setup'),risk=by('gpu-risk').closest('label'),work=by('gpu-workloads');
+ profiles.querySelector('h3').remove();profiles.classList.remove('panel');
+ const sets=drawer('GPU presets','manual-presets');
+ const preset=by('gpu-presets');
+ sets.append(preset,by('preset-description'));
+ work.querySelectorAll('h4').forEach(e=>e.remove());
+ testing.append(pick,by('mode-note'),work);
+ const ai=by('ancilla-profiles');
+ const adv=drawer('Scheduling, GPU lock & workload options','ai-options-more');
+ adv.append(anc.querySelector('.ancilla-opt-row'));
+ const status=by('gpu-link'),job=by('profile-job');
+ details.append(anc.querySelector('.ancilla-readout-strip'));
+ const restore=by('ancilla-restore');anc.querySelector('.ancilla-stance-row').remove();
+ anc.querySelector('h3').textContent='Ancilla';
+ anc.querySelector('p').remove();
+ const aiHead=anc.querySelector('.row');aiHead.append(by('auto-controls'));
+ anc.append(ai,adv,details,by('ancilla-receipt'));ai.append(restore);
+ const riskRow=node('div','','bs-risk');riskRow.append(risk,work.querySelector('#preset-access'));
+ manual.querySelector('h3').remove();manual.prepend(sets);
+ const reset=by('gpu-reset'),controller=by('gpu-enable');
+ const common=node('div','','bs-shared');common.append(reset);controller.hidden=true;
+ status.append(common);body.append(status,job,riskRow,anc,testing,manual);
+ if(platform)body.append(platform);
+ profiles.remove();grid.remove();body.append(by('gpu-controller-state'));
+ const buttonPairs=[[auto,anc],[test,testing],[hand,manual]];if(platform)buttonPairs.push([ram,platform]);
+ let selected=null;
+ function choose(b){
+  selected=selected===b?null:b;
+  for(const [target,p] of buttonPairs){
+   if(!p.parentNode.classList.contains('bs-slot')){
+    const wrap=node('div','','bs-slot');wrap.id=target.id+'-slot';p.before(wrap);wrap.append(p);
+    target.setAttribute('aria-controls',wrap.id);
+   }
+   target.setAttribute('aria-expanded',String(target===selected));p.parentNode.hidden=target!==selected;
+  }
+  riskRow.hidden=selected!==hand&&selected!==test;
+  if(selected===ram)by('baseline-compare').click();
+ }
+ for(const [b] of buttonPairs)b.onclick=()=>{choose(b);if(selected&&mode.getBoundingClientRect().bottom>page.getBoundingClientRect().bottom)mode.scrollIntoView({block:'start'})};
+ choose(auto);
+ window.revealTest=()=>{if(selected!==test)choose(test)};
+ by('gpu-link-enable').style.display='none';by('gpu-control-device').before(by('gpu-device').closest('label')||by('gpu-device'));
+ // Board-only controls now feed the same four buttons. No unverified Quiet command.
+ by('gpu-cooling-title').textContent='Cooling';
+ const scope=node('select','');scope.id='cool-scope';scope.setAttribute('aria-label','Fan targets');
+ for(const [value,label] of [['both','GPU + motherboard'],['gpu','GPU only'],['board','Motherboard only']])
+  scope.add(new Option(label,value));
+ by('gpu-cooling-mode').after(scope);
+ const quiet=btn('Quiet','fan-quiet'),turbo=btn('Turbo','fan-turbo'),full=by('fan-go'),firm=by('fan-auto');
+ full.textContent='Full Blast';firm.textContent='Firmware Auto';
+ const four=node('div','','bs-fours');four.append(firm,quiet,turbo,full);
+ const help=node('div','','note'),result=node('div','','cool-result');result.id='cool-result';result.role='status';
+ const display=drawer('Fan status & ASUS readback','cool-info');
+ board.querySelector('.fan-guide').remove();board.querySelectorAll('h3,p').forEach(e=>e.remove());
+ display.append(board);
+ const graph=drawer('GPU fan curve','cool-curve');
+ const matrix=node('div','','cool-matrix'),canvas=node('canvas','');
+ canvas.id='fan-chart';canvas.role='img';canvas.setAttribute('aria-label','GPU temperature and target fan duty');
+ const editor=node('div','','cool-editor'),apply=btn('Apply GPU curve · 15 min','curve-apply');
+ const note=node('div','','note');note.id='curve-note';
+ matrix.append(canvas,editor);graph.append(matrix,note,apply);
+ cool.querySelector(':scope > .note:last-child')?.remove();
+ cool.querySelector('.row').after(four);cool.append(help,result,graph,display);
+ const defaults=[[40,50],[60,62],[74,80],[79,100]],loud=[[40,70],[60,82],[74,96],[79,100]];
+ const rows=defaults.map(([t,d],i)=>{
+  const inputs=[];
+  const box=node('div','','cool-point');
+  for(const [idx,value,a,z,unit] of [[0,t,20,79,'°C'],[1,d,50,100,'%']]){
+   const label=node('label',''),bar=node('input',''),v=node('output','');
+   bar.type='range';bar.min=a;bar.max=z;bar.step=1;bar.value=value;
+   bar.setAttribute('aria-label','Point '+(i+1)+(idx?' fan duty':' temperature'));
+   if(i===3&&idx===1)bar.disabled=true;
+   const update=()=>{v.textContent=bar.value+unit;bar.setAttribute('aria-valuetext',v.textContent)};
+   bar.oninput=()=>{update();drawCurve();sync()};update();label.append(bar,v);box.append(label);inputs.push(bar);
+  }
+  editor.append(box);return inputs;
+ });
+ editor.prepend(node('div','Temperature °C   →   Fan duty %','note'));
+ const points=()=>rows.map(pair=>pair.map(x=>Number(x.value)));
+ function valid(){
+  const p=points(),min=Math.max(50,gpuState.sample?.fans?.limits_percent?.[0]||0);
+  if(p[0][0]>50||p.some(([x,y],i)=>y<min||x>=75&&y<90||i&&(p[i-1][0]>=x||p[i-1][1]>y)))return false;
+  const k=p.findIndex(([x])=>x>=74);
+  if(k<0)return true;
+  const [x,y]=p[k],[a,b]=p[k-1];return Math.ceil(b+(y-b)*(74-a)/(x-a))>=80;
+ }
+ function drawCurve(){
+  if(!graph.open)return;
+  const w=canvas.clientWidth,h=canvas.clientHeight,r=devicePixelRatio||1;
+  if(!w||!h)return;
+  canvas.width=Math.round(w*r);canvas.height=Math.round(h*r);
+  const x=canvas.getContext('2d');x.setTransform(r,0,0,r,0,0);
+  const X=v=>34+(w-52)*(v-20)/60,Y=v=>12+(h-38)*(100-v)/50;
+  x.font='11px Segoe UI';x.lineWidth=1;x.fillStyle='#97aec6';x.strokeStyle='#294057';
+  for(const n of [50,60,70,80,90,100]){x.fillText(n+'%',1,Y(n)+3);x.beginPath();x.moveTo(34,Y(n));x.lineTo(w-16,Y(n));x.stroke()}
+  for(const t of [20,40,60,80])x.fillText(t+'°',X(t)-9,h-6);
+  const draft=points(),ink=valid()?'#40e5cf':'#ff9762';
+  x.lineWidth=2;x.strokeStyle=ink;x.beginPath();x.moveTo(X(20),Y(draft[0][1]));
+  for(const [t,d] of draft)x.lineTo(X(t),Y(d));x.lineTo(X(80),Y(100));x.stroke();
+  for(const [t,d] of draft){x.beginPath();x.fillStyle=ink;x.arc(X(t),Y(d),4,0,2*Math.PI);x.fill()}
+  canvas.setAttribute('aria-label',draft.map(([t,d])=>t+'°C → '+d+'%').join(', '));
+ }
+ graph.ontoggle=drawCurve;new ResizeObserver(drawCurve).observe(canvas);
+ let dispatch=false,first=true;
+ function sync(){
+  const c=gpuState.controller||{},s=gpuState.sample||{},fans=s.fans?.values||[],limits=s.fans?.limits_percent;
+  if(first&&typeof window.bsBoard==='boolean'){if(!window.bsBoard)scope.value='gpu';first=false}
+  const boardWanted=scope.value!=='gpu',gpuWanted=scope.value!=='board';
+  reset.hidden=!gpuToken||gpuCanEnable.has(c.state);
+  const pending=fanBusy||fanPending||dispatch||gpuPending;
+  const gpuOK=!!(gpuToken&&s.available&&fans.length&&gpuReady.has(c.state)&&!gpuState.competing_controllers?.length&&!pending&&!window.DEUS_READ_ONLY&&!latest?.phone_view_read_only);
+  const usable=gpuOK&&s.temperature_c>0&&s.temperature_c<80&&limits?.[1]>=100;
+  const boardOK=!!(fanToken&&window.bsBoard&&!pending&&!window.DEUS_READ_ONLY&&!latest?.phone_view_read_only);
+  const all=(!boardWanted||boardOK)&&(!gpuWanted||gpuOK);
+  scope.disabled=dispatch;
+  firm.disabled=!all;
+  full.disabled=!all||gpuWanted&&!usable;
+  turbo.disabled=full.disabled||gpuWanted&&(!!c.go_cooling||limits?.[0]>70);
+  quiet.disabled=scope.value!=='gpu'||!usable||!!c.go_cooling||limits?.[0]>50;
+  firm.textContent=scope.value==='board'?'Standard':'Firmware Auto';
+  firm.setAttribute('aria-pressed',String(!boardWanted&&fans.length>0&&fans.every(f=>f.policy===0)));
+  full.setAttribute('aria-pressed',String(!boardWanted&&!!c.go_cooling));
+  quiet.title=boardWanted?'Quiet is available for GPU only. ASUS Silent has no verified command.':'GPU curve · 15 minutes';
+  help.textContent=scope.value==='both'?'Auto pairs GPU firmware with ASUS Standard. Quiet is GPU-only. Turbo uses a 15-minute GPU curve. ASUS presets persist.':
+   boardWanted?'ASUS Standard, Turbo and Full Speed. Silent and custom board curves are unavailable.':'Quiet and Turbo run a 15-minute GPU curve. Full Blast holds 100% until Auto, exit or a safety stop.';
+  if(boardWanted&&!boardOK&&!pending)help.textContent+=' ASUS control unavailable.';
+  if(c.fan_curve)by('gpu-cooling-mode').textContent='GPU curve · '+(c.curve_target??'—')+'% target · '+Math.max(0,Math.ceil((c.manual_lease_expires-Date.now()/1000)/60))+' min left';
+  apply.disabled=!valid()||!usable||!!c.go_cooling;
+  note.textContent=valid()?'GPU only · preview until Apply. Linear interpolation. Auto returns after 15 minutes, on exit or at the thermal stop.':'Use rising temperatures and nondecreasing duty. Start by 50 °C. Reach 80% by 74 °C and 100% by 79 °C.';
+  if(c.fan_curve){
+   by('gpu-tune').disabled=by('gpu-apply').disabled=true;
+   by('tune-checks').textContent='Choose Firmware Auto before tuning.';
+   for(const b of page.querySelectorAll('[data-gpu-preset]'))b.disabled=true;
+  }
+  if(c.state==='TUNING')window.revealTest();
+ }
+ async function send(kind,button){
+  sync();if(button.disabled||dispatch)return;
+  const target=kind==='custom'?'gpu':scope.value,hasGpu=target!=='board',hasBoard=target!=='gpu';
+  const preset={auto:'Regular',turbo:'Turbo',full:'Full Blast'}[kind];
+  if(hasBoard&&!preset)return;
+  const job=kind==='auto'?{action:'fan_auto'}:kind==='full'?{action:'fan_max'}:
+   {action:'fan_curve',settings:kind==='custom'?points():kind==='quiet'?defaults:loud};
+  const note=[hasGpu?(job.action==='fan_curve'?'GPU for 15 minutes · '+job.settings.map(([x,y])=>x+'°C → '+y+'%').join(', '):kind==='full'?'GPU · 100% until Auto or exit':'GPU · firmware auto'):'',
+   hasBoard?'ASUS · '+(kind==='auto'?'Standard':preset)+' (persists independently)':'',
+   target==='both'?'GPU readback comes first. If ASUS fails, the GPU setting can remain active.':'',
+   'Apply these fan settings? Check temperatures during use.'].filter(Boolean).join('\n');
+  if(!confirm(note))return;
+  dispatch=true;sync();result.textContent='Checking cooling request…';
+  try{
+   if(hasGpu){
+    const r=await gpuCommand({...job,acknowledge_risk:true});
+    if(!r?.id||r.state!=='QUEUED')throw Error(lastGpuError||'GPU request not confirmed');
+    let verified=false;
+    for(let n=0;n<12;n++){
+     await new Promise(ok=>setTimeout(ok,550));
+     const response=await fetch('/api/gpu',{cache:'no-store',signal:AbortSignal.timeout(2500)});
+     if(!response.ok)break;
+     const c=(await response.json()).controller||{};
+     if(c.id!==r.id||c.state==='PREPARED')continue;
+     if(c.state!=='APPLIED_READBACK_VERIFIED')throw Error(c.error||'Check GPU readback');
+     verified=true;break;
+    }
+    if(!verified)throw Error('GPU readback unconfirmed. Check current settings before retrying.');
+    result.textContent='GPU target verified.';gpuRefresh();
+   }
+   if(hasBoard){
+    display.open=true;
+    if(!window.bsBoard||!fanToken||fanBusy||fanPending){result.textContent=(hasGpu?'GPU verified. ':'')+'ASUS request unavailable. Check each device.';return}
+    result.textContent=(hasGpu?'GPU verified. ':'')+'See separate ASUS result below.';
+    const problem=await applyFan(preset,true);
+    if(problem)result.textContent=(hasGpu?'GPU verified. ':'')+'ASUS request failed. '+problem+' Check readback before retrying.';
+   }
+  }catch(e){result.textContent=e.message+(hasBoard?' ASUS command withheld.':'')}
+  finally{dispatch=false;sync()}
+ }
+ for(const [b,k] of [[full,'full'],[firm,'auto'],[turbo,'turbo'],[quiet,'quiet'],[apply,'custom']])b.onclick=()=>send(k,b);
+ scope.onchange=sync;window.syncCoolingPanel=sync;sync();
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',arrangeTuner);
+else setTimeout(arrangeTuner,0);
