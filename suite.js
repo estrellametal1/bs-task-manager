@@ -4886,6 +4886,26 @@ function initBootSplash(){
  }else{
   playBootSplash(false);
  }
+
+ // Mid-run occlusion guard: freeze and hold while unwatched, replay fresh
+ // when watched again, so a backgrounded/occluded window can never burn the
+ // intro unseen or freeze on a static frame mid-roar.
+ let introPaused=false;
+ document.addEventListener('visibilitychange',()=>{
+  const sp=$b('bs-boot-splash');
+  if(document.hidden){
+   if(sp&&!sp.hidden&&!sp.classList.contains('bs-splash-out')&&currentRunId>0){
+    introPaused=true;clearSplashTimers();bsRigStop();
+   }
+  }else if(introPaused){
+   introPaused=false;
+   roarPlayedThisBoot=false;roarLatchedRunId=-1;
+   playBootSplash(false);
+  }
+ });
+ window.bsSplashDiag=()=>({mode:typeof bsRigMode==='undefined'?null:bsRigMode,
+  reduce:window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  hidden:document.hidden,runId:currentRunId,paused:introPaused});
 }
 
 initBootSplash();
