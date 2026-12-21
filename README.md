@@ -120,6 +120,7 @@ Omit the NSIS option for the portable ZIP alone. The package manifest lists each
 "release-out/BSTaskManager/BS Task Manager.exe" --stop      # clean shutdown
 python -m unittest discover -s tests -p "test_*.py"
 python tests/ui_smoke.py  # requires Playwright and Microsoft Edge
+python tests/splash_smoke.py  # boot-intro animation, replay, skip and reduced-motion checks
 python tools/verify_controls.py release-out  # trusted local dual-format build
 ```
 
