@@ -4872,6 +4872,17 @@ function initBootSplash(){
   if(fs){fs.hidden=false;bsSplashRenderAt(Number(freezeParams)||0)}
  }else if(skipAuto){
   dismissSplash(true);
+ }else if(document.hidden){
+  // The launcher can open the app window unwatched (background/occluded):
+  // rAF is throttled there while dissolve timers would still expire the
+  // intro unseen. Hold the splash and start the full run once watched.
+  const onWatched=()=>{
+   if(document.hidden)return;
+   document.removeEventListener('visibilitychange',onWatched);
+   const sp=$b('bs-boot-splash');
+   if(sp&&!sp.hidden&&!sp.classList.contains('bs-splash-out'))playBootSplash(false);
+  };
+  document.addEventListener('visibilitychange',onWatched);
  }else{
   playBootSplash(false);
  }

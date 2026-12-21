@@ -105,6 +105,35 @@ def run():
         assert not errors, errors
         context.close()
 
+        # 5. Background launch: a hidden window defers the intro until watched.
+        context = browser.new_context(viewport={"width": 960, "height": 720})
+        context.add_init_script("""
+          window.__hidden = true;
+          Object.defineProperty(document, 'hidden', {configurable: true, get: () => window.__hidden});
+          Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => window.__hidden ? 'hidden' : 'visible'});
+        """)
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.route("**/*", respond)
+        page.goto("http://localhost/index.html", wait_until="commit")
+        page.wait_for_timeout(1200)
+        assert not page.evaluate("document.getElementById('bs-boot-splash').hidden"), "hidden-window splash should stay up"
+        lit0 = page.evaluate("""(() => {const c=document.getElementById('bs-splash-skull');
+            const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+            let lit=0;for(let i=0;i<d.length;i+=160){if(d[i]+d[i+1]+d[i+2]>18)lit++;}return lit})()""")
+        assert lit0 < 50, ("rig started while hidden", lit0)
+        page.evaluate("window.__hidden=false;document.dispatchEvent(new Event('visibilitychange'))")
+        samples = page.evaluate(MOTION_JS, 6)
+        visible = [s for s in samples if not s["hidden"]]
+        assert len(visible) >= 4 and max(s["lit"] for s in visible) > 2000, samples
+        motion = sum(1 for a, b in zip(visible, visible[1:]) if a["sum"] != b["sum"])
+        assert motion >= 3, samples
+        page.wait_for_timeout(4000)
+        assert page.evaluate("document.getElementById('bs-boot-splash').hidden"), "deferred intro never hid"
+        assert not errors, errors
+        context.close()
+
         browser.close()
     print("Boot-intro regression checks passed")
 
