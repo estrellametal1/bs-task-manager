@@ -1,0 +1,17 @@
+name: bs-task-manager
+version: 1.0.0
+description: "Loopback-only Hermes tools for a local BS Task Manager (BrainSlayer OS) dashboard: instance status, live metrics, Ancilla AI health, and a clean browser launch. HTTP is refused for any non-loopback host; no shell, no credentials, no telemetry."
+author: Estrella Metal Productions
+requires_hermes: ">=0.21.5"
+config_schema:
+  base_url:
+    type: str
+    required: false
+    default: "http://127.0.0.1:8768"
+    description: "Base URL of the local BS Task Manager dashboard. Loopback hosts only (127.0.0.1, localhost, ::1); any other host is rejected by the plugin."
+provides_tools:
+  - bs_task_manager_status
+  - bs_task_manager_metrics
+  - bs_task_manager_ancilla
+  - bs_task_manager_launch
+requires_env: []
