@@ -149,6 +149,7 @@ def run():
         page.wait_for_timeout(900)
         s1 = page.evaluate(MOTION_JS, 2)
         assert s1[0]["sum"] != s1[1]["sum"], ("intro not animating while visible", s1)
+        run0 = page.evaluate("window.bsSplashDiag().runId")
         page.evaluate("window.__hidden=true;document.dispatchEvent(new Event('visibilitychange'))")
         page.wait_for_timeout(900)
         assert not page.evaluate("document.getElementById('bs-boot-splash').hidden"), "occluded intro must hold"
@@ -157,13 +158,21 @@ def run():
         assert f1[0]["sum"] == f2[0]["sum"], ("canvas should freeze while occluded", f1, f2)
         page.evaluate("window.__hidden=false;document.dispatchEvent(new Event('visibilitychange'))")
         page.wait_for_timeout(400)
+        run1 = page.evaluate("window.bsSplashDiag().runId")
+        assert run1 == run0, ("resume must continue the same run, not replay", run0, run1)
         samples = page.evaluate(MOTION_JS, 6)
         visible = [s for s in samples if not s["hidden"]]
         assert len(visible) >= 4 and max(s["lit"] for s in visible) > 2000, samples
         motion = sum(1 for a, b in zip(visible, visible[1:]) if a["sum"] != b["sum"])
-        assert motion >= 3, ("replay after occlusion must animate", samples)
+        assert motion >= 3, ("resumed intro must animate", samples)
         page.wait_for_timeout(4500)
-        assert page.evaluate("document.getElementById('bs-boot-splash').hidden"), "replayed intro never hid"
+        assert page.evaluate("document.getElementById('bs-boot-splash').hidden"), "resumed intro never hid"
+        # After completion, visibility churn must never re-fire the intro.
+        page.evaluate("window.__hidden=true;document.dispatchEvent(new Event('visibilitychange'))")
+        page.wait_for_timeout(300)
+        page.evaluate("window.__hidden=false;document.dispatchEvent(new Event('visibilitychange'))")
+        page.wait_for_timeout(600)
+        assert page.evaluate("document.getElementById('bs-boot-splash').hidden"), "intro re-fired after completion"
         assert not errors, errors
         context.close()
 

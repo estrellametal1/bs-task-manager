@@ -4769,6 +4769,7 @@ function dismissSplash(immediate){
  },HIDE_MS-DISSOLVE_MS);
 }
 
+let introRoarAt=0,introDissolveAt=0,introPausedAt=0,introRoarLeft=0,introDissolveLeft=0,introRunId=0;
 function playBootSplash(isReplay){
  const splash=$b('bs-boot-splash');
  if(!splash)return;
@@ -4791,6 +4792,8 @@ function playBootSplash(isReplay){
 
  tRoar=setTimeout(()=>triggerSplashRoar(runId,Boolean(isReplay)),ROAR_DELAY_MS);
  tDissolve=setTimeout(()=>{if(currentRunId===runId)dismissSplash(false)},DISSOLVE_MS);
+ introRoarAt=performance.now()+ROAR_DELAY_MS;
+ introDissolveAt=performance.now()+DISSOLVE_MS;
 }
 
 function injectSettingsBrandPanel(){
@@ -4887,20 +4890,27 @@ function initBootSplash(){
   playBootSplash(false);
  }
 
- // Mid-run occlusion guard: freeze and hold while unwatched, replay fresh
- // when watched again, so a backgrounded/occluded window can never burn the
- // intro unseen or freeze on a static frame mid-roar.
+ // Mid-run occlusion guard: freeze and hold while unwatched; when watched
+ // again CONTINUE the same run from the paused timeline (never a replay),
+ // and never re-fire once the intro has completed. A backgrounded window
+ // can neither burn the intro unseen nor freeze on a static frame.
  let introPaused=false;
  document.addEventListener('visibilitychange',()=>{
   const sp=$b('bs-boot-splash');
   if(document.hidden){
    if(sp&&!sp.hidden&&!sp.classList.contains('bs-splash-out')&&currentRunId>0){
-    introPaused=true;clearSplashTimers();bsRigStop();
+    introPaused=true;introPausedAt=performance.now();introRunId=currentRunId;
+    introRoarLeft=Math.max(0,introRoarAt-introPausedAt);
+    introDissolveLeft=Math.max(0,introDissolveAt-introPausedAt);
+    clearSplashTimers();bsRigStop();
    }
-  }else if(introPaused){
+  }else if(introPaused&&currentRunId===introRunId&&sp&&!sp.hidden&&!sp.classList.contains('bs-splash-out')){
    introPaused=false;
-   roarPlayedThisBoot=false;roarLatchedRunId=-1;
-   playBootSplash(false);
+   bsRigT0+=performance.now()-introPausedAt;
+   bsRigRunId=currentRunId;
+   bsRafId=requestAnimationFrame(bsRigLoop);
+   if(introRoarLeft>0&&roarLatchedRunId!==currentRunId)tRoar=setTimeout(()=>triggerSplashRoar(currentRunId,false),introRoarLeft);
+   tDissolve=setTimeout(()=>{if(currentRunId===introRunId)dismissSplash(false)},introDissolveLeft);
   }
  });
  window.bsSplashDiag=()=>({mode:typeof bsRigMode==='undefined'?null:bsRigMode,
