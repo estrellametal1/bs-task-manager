@@ -88,7 +88,7 @@ def run():
         assert not errors, errors
         context.close()
 
-        # 4. Reduced motion: one static composed frame, no errors, still hides.
+        # 4. Reduced motion: calm choreography - story still plays, no shake.
         context, page, errors = fresh_page(reduced_motion="reduce")
         page.goto("http://localhost/index.html", wait_until="commit")
         page.wait_for_timeout(1300)
@@ -100,6 +100,8 @@ def run():
             return lit;
         })()""")
         assert lit > 2000, "reduced-motion frame never painted"
+        calm_motion = page.evaluate(MOTION_JS, 2)
+        assert calm_motion[0]["sum"] != calm_motion[1]["sum"], ("reduced motion must still animate the story", calm_motion)
         page.wait_for_timeout(4200)
         assert page.evaluate("document.getElementById('bs-boot-splash').hidden")
         assert not errors, errors

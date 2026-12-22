@@ -4298,7 +4298,10 @@ function newPose(t,env){
  const wind=gate(t,0,.48),snap=gate(t,.51,.75),recoil=gate(t,.77,1.08);
  const roar=gate(t,.59,.88)*(1-gate(t,2.13,2.63));
  const lock=gate(t,2.08,2.85),open=gate(t,.51,.81)*(1-gate(t,2.18,2.64));
- const motion=env*roar,beat=pulse(t,.715,.084)+.48*pulse(t,2.085,.11);
+ // Reduced motion calms the ride (no tremor/shake/flicker) but still tells
+ // the whole story: jaw closed -> opens with the roar -> closes back up.
+ const calm=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+ const motion=calm?0:env*roar,beat=calm?0:pulse(t,.715,.084)+.48*pulse(t,2.085,.11);
  const q=1.5+2.4*wind+27*open+3.4*pulse(t,.74,.08)-3.6*recoil*(1-lock)+1.8*lock;
  const jaw=i=>q+motion*bsTremor(t,13.2+i,21.7-i,29,i)*3.1;
  return {jaws:[jaw(0),jaw(2)],eye:gate(t,.09,.46)*(.76+.21*motion+.22*beat),roar,open,beat,lock,
@@ -4526,8 +4529,7 @@ function bsRenderFrame(t){
  c.setTransform(ih/900,0,0,ih/900,iw*.5,0);
  c.globalAlpha=1;c.globalCompositeOperation='source-over';
  cache=cache||forge();
- const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
- const clock=reduced?3.65:t;
+ const clock=t;
  framing(c,clock,900*iw/ih,cache,newPose(clock,bsLiveEnv(clock)));
 }
 
@@ -4586,7 +4588,6 @@ function bsRigLoop(ts){
     return;
   }
   bsRenderFrame(Math.max(0,t));
-  if(window.matchMedia("(prefers-reduced-motion: reduce)").matches)return;
   bsRafId=requestAnimationFrame(bsRigLoop);
 }
 function bsRigStart(runId){
