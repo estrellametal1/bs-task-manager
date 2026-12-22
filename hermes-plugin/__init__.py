@@ -15,6 +15,8 @@ Security and behaviour disclosure (also in README.md):
 
 * Every HTTP request is loopback-only. ``127.0.0.1``, ``localhost`` and ``::1``
   are accepted; every other host is rejected in code before any socket opens.
+* System proxies are disabled and redirects are refused, so a request can never
+  leave the machine after the address check.
 * Reads only. The plugin never POSTs, never writes files, never touches
   hardware control endpoints.
 * No shell commands, no subprocesses, no credentials, no environment reads,
@@ -78,6 +80,19 @@ _LAUNCH_SCHEMA = {
 }
 
 
+class _BlockRedirect(urllib.request.HTTPRedirectHandler):
+    def http_error_301(self, req, fp, code, msg, headers):
+        raise urllib.error.HTTPError(req.full_url, code, "redirect refused", headers, fp)
+    http_error_302 = http_error_301
+    http_error_303 = http_error_301
+    http_error_307 = http_error_301
+
+
+# No system proxies and no redirect following: a loopback request must stay on
+# this machine even if the environment configures a proxy or the server redirects.
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _BlockRedirect())
+
+
 def _loopback_base(base_url: str) -> str:
     parsed = urllib.parse.urlparse(base_url)
     if parsed.scheme not in ("http", "https"):
@@ -99,7 +114,7 @@ def _get(base_url: str, path: str):
         headers={"Accept": "application/json", "User-Agent": USER_AGENT},
     )
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+        with _OPENER.open(request, timeout=TIMEOUT_SECONDS) as response:
             body = response.read(4 * 1024 * 1024)
             code = response.status
     except urllib.error.HTTPError as exc:
@@ -207,15 +222,17 @@ def _launch(ctx, **kwargs) -> str:
 
 
 def register(ctx) -> None:
+    # Hermes invokes tool handlers as handler(args, **kwargs); the plugin context
+    # is bound here so config (base_url) reaches the handlers correctly.
     ctx.register_tool(name="bs_task_manager_status", toolset="bs_task_manager",
-                      schema=_STATUS_SCHEMA, handler=_status,
+                      schema=_STATUS_SCHEMA, handler=lambda args, **kw: _status(ctx),
                       description=_STATUS_SCHEMA["description"])
     ctx.register_tool(name="bs_task_manager_metrics", toolset="bs_task_manager",
-                      schema=_METRICS_SCHEMA, handler=_metrics,
+                      schema=_METRICS_SCHEMA, handler=lambda args, **kw: _metrics(ctx),
                       description=_METRICS_SCHEMA["description"])
     ctx.register_tool(name="bs_task_manager_ancilla", toolset="bs_task_manager",
-                      schema=_ANCILLA_SCHEMA, handler=_ancilla,
+                      schema=_ANCILLA_SCHEMA, handler=lambda args, **kw: _ancilla(ctx),
                       description=_ANCILLA_SCHEMA["description"])
     ctx.register_tool(name="bs_task_manager_launch", toolset="bs_task_manager",
-                      schema=_LAUNCH_SCHEMA, handler=_launch,
+                      schema=_LAUNCH_SCHEMA, handler=lambda args, **kw: _launch(ctx),
                       description=_LAUNCH_SCHEMA["description"])
