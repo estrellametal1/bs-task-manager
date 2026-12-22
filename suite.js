@@ -4318,27 +4318,7 @@ function face(c,art,t,pose){
   else bsRenderVectorSkull(c,pose);
   c.restore();return;
  }
- const g=pose.glow,u=pose.open;
- // Throat tapers behind the two independently hinged mandibles.
- c.save();c.translate(240,310);c.scale(1,.55+.41*u);c.translate(-240,-310);
- const vault='M123 286Q240 254 357 286L325 352Q304 389 273 399L257 404 251 402 240 405 229 402 220 403Q170 391 155 352Z';
- fill(c,vault,'#050203');c.clip(new Path2D(vault));
- halo(c,240,364,129,88,'#0a0d12',.35);
- for(let j=0;j<6;j++){
-   c.save();c.translate(240,347);c.scale(1-j*.114,1-j*.102);
-   stroke(c,'M-106 -37Q-101 26 -53 42Q0 75 53 42Q101 26 106 -37',j%2?'#160b0d':'#10030593',5-j*.55);c.restore();
- }
- halo(c,240,354,72,62,'#040407',.88);
- const veins=rng(139);
- for(let i=0;i<37;i++){
-   const a=i*TAU/37,v=veins(),h=.7+v*.3;
-   c.save();c.translate(240,343);c.scale(1,.72);c.rotate(a);
-   c.beginPath();c.moveTo(90,0);c.lineTo(75,v*6-3);c.lineTo(67,1);c.lineTo(40*h,5*v);
-   c.lineWidth=.55+v*1.3;c.strokeStyle='rgba(30,10,12,'+(.10+.18*v)+')';c.stroke();c.restore();
- }
- c.globalCompositeOperation='lighter';
- halo(c,240,345,36,33,'#100305',g*.77);
- c.restore();
+ const g=pose.glow;
  function bone(p){
    c.drawImage(art.bone,p.sx,p.sy,p.tw,p.th,p.dx,p.dy,p.tw,p.th);
  }
