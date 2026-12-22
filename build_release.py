@@ -1,4 +1,4 @@
-"""BS Task Manager 0.13.5 portable build. Pinned inputs, privacy-scrubbed, no live state.
+"""BS Task Manager 0.13.6 portable build. Pinned inputs, privacy-scrubbed, no live state.
 
 Builds the die-cut-icon "BS Task Manager.exe" (PyInstaller onedir, _internal
 beside the EXE), the user-facing ZIP with START_HERE.txt, and RELEASE_MANIFEST.json
@@ -25,8 +25,8 @@ BUILD = HERE / "build"
 STAGE = BUILD / "source"
 APP_NAME = "BSTaskManager"
 EXE_NAME = "BS Task Manager"
-VERSION = "0.13.5"
-BUILD_ID = "DEUS_TM_0135_20261218"
+VERSION = "0.13.6"
+BUILD_ID = "DEUS_TM_0136_20261221"
 APP_ID = "DEUS_TASK_MANAGER_PORTABLE"
 ASSETS = ("index.html", "suite.js", "suite.css", "portable_ui.js")
 BINARY_ASSETS = ("ancilla_bin/deus_ancilla.exe", "ancilla_bin/brainslayer_roar.wav",
@@ -47,7 +47,7 @@ FORBIDDEN_NAMES = {
     "extended_observer.py", "fabric_evidence.py", "fabric_results.py",
     "fabric_runtime.py"
 }
-START_HERE = """BS TASK MANAGER 0.13.5 - PORTABLE WINDOWS x64
+START_HERE = """BS TASK MANAGER 0.13.6 - PORTABLE WINDOWS x64
 BrainSlayer OS / DNAi Task Manager Suite / EMP Software (Estrella Metal Productions)
 
 QUICK START
@@ -256,7 +256,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--inputs", type=Path, required=True)
     parser.add_argument("--release", type=Path, required=True,
-                        help="Absolute destination folder for the 0.13.5 release artifacts")
+                        help="Absolute destination folder for the 0.13.6 release artifacts")
     parser.add_argument("--nsis", type=Path, help="Path to makensis.exe for the optional per-user setup")
     args = parser.parse_args()
     if args.nsis:

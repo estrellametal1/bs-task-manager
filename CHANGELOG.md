@@ -1,3 +1,13 @@
+# BS Task Manager 0.13.6
+
+## Boot intro & desktop experience
+- Boot intro never burns unseen: splash holds while the window is unwatched, continues the paused timeline when watched again, and never re-fires after completion (regression cases 5-6).
+- Reduced-motion hosts (embedded WebView2) get calm choreography: full jaw story (closed -> roar -> closed) without tremor/shake/flicker.
+- Art direction: jaws start fully closed; orange mouth/cheek/scene glows removed; throat cavity art removed (open jaw reads clean).
+- Native desktop window launcher (WebView2 host) replaces the browser app-window; launcher starts the local server fully detached so no console window can surface or kill the dashboard.
+- hermes-plugin package added (loopback-only status/metrics/ancilla/launch tools).
+- Boot-intro regression smoke test suite (motion, replay, skip, reduced motion, hidden-window, occlusion).
+
 # BS Task Manager 0.13.5
 
 - Performance fits four hardware plots across wide windows. Live lanes, queue depth, per-lane decode rates, requests and estimated hourly output share the existing local data sources. Taller windows also show lane context. Selecting an AI chart opens Work & Agents.

@@ -1,4 +1,4 @@
-# BS Task Manager 0.13.5 — Ancilla AI & Tuner Quick-Start Guide
+# BS Task Manager 0.13.6 — Ancilla AI & Tuner Quick-Start Guide
 
 **Local Windows x64 monitoring with optional GPU and motherboard controls.**
 BrainSlayer OS · DNAi Task Manager Suite · EMP Software (Estrella Metal Productions)

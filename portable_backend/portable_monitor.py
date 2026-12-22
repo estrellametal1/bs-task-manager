@@ -31,8 +31,8 @@ from ai_history import History
 from system_metrics import SystemMetrics, read_ai_activity
 
 APPLICATION_ID = "DEUS_TASK_MANAGER_PORTABLE"
-BUILD_ID = "DEUS_TM_0135_20261218"
-VERSION = "0.13.5"
+BUILD_ID = "DEUS_TM_0136_20261221"
+VERSION = "0.13.6"
 HERE = Path(__file__).resolve().parent
 ASSETS = {"index.html": "text/html; charset=utf-8",
           "suite.js": "text/javascript; charset=utf-8",
