@@ -4302,7 +4302,7 @@ function newPose(t,env){
  // the whole story: jaw closed -> opens with the roar -> closes back up.
  const calm=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
  const motion=calm?0:env*roar,beat=calm?0:pulse(t,.715,.084)+.48*pulse(t,2.085,.11);
- const q=1.5+2.4*wind+27*open+3.4*pulse(t,.74,.08)-3.6*recoil*(1-lock)+1.8*lock;
+ const q=27*open+3.4*pulse(t,.74,.08)-3.6*recoil*(1-lock)+1.8*lock;
  const jaw=i=>q+motion*bsTremor(t,13.2+i,21.7-i,29,i)*3.1;
  return {jaws:[jaw(0),jaw(2)],eye:gate(t,.09,.46)*(.76+.21*motion+.22*beat),roar,open,beat,lock,
    glow:open*(.48+.52*env),cr:{x:motion*bsTremor(t,9,17,23,1)*2.4,
@@ -4323,10 +4323,10 @@ function face(c,art,t,pose){
  c.save();c.translate(240,310);c.scale(1,.55+.41*u);c.translate(-240,-310);
  const vault='M123 286Q240 254 357 286L325 352Q304 389 273 399L257 404 251 402 240 405 229 402 220 403Q170 391 155 352Z';
  fill(c,vault,'#050203');c.clip(new Path2D(vault));
- halo(c,240,364,129,88,'#ac1a08',.22+g*.9);
+ halo(c,240,364,129,88,'#0a0d12',.35);
  for(let j=0;j<6;j++){
    c.save();c.translate(240,347);c.scale(1-j*.114,1-j*.102);
-   stroke(c,'M-106 -37Q-101 26 -53 42Q0 75 53 42Q101 26 106 -37',j%2?'#ff451628':'#10030593',5-j*.55);c.restore();
+   stroke(c,'M-106 -37Q-101 26 -53 42Q0 75 53 42Q101 26 106 -37',j%2?'#160b0d':'#10030593',5-j*.55);c.restore();
  }
  halo(c,240,354,72,62,'#040407',.88);
  const veins=rng(139);
@@ -4334,16 +4334,9 @@ function face(c,art,t,pose){
    const a=i*TAU/37,v=veins(),h=.7+v*.3;
    c.save();c.translate(240,343);c.scale(1,.72);c.rotate(a);
    c.beginPath();c.moveTo(90,0);c.lineTo(75,v*6-3);c.lineTo(67,1);c.lineTo(40*h,5*v);
-   c.lineWidth=.55+v*1.3;c.strokeStyle='rgba(225,54,8,'+(.07+g*.24*v)+')';c.stroke();c.restore();
+   c.lineWidth=.55+v*1.3;c.strokeStyle='rgba(30,10,12,'+(.10+.18*v)+')';c.stroke();c.restore();
  }
  c.globalCompositeOperation='lighter';
- for(let j=0;j<30;j++){
-   const k=(veins()+t*(.32+veins()*.5))%1;
-   const x=240+(veins()-.5)*(25+95*k),y=361-52*k;
-   halo(c,x,y,1.6,3.4,'#ff6428',g*4*k*(1-k));
- }
- halo(c,240,360,73,44,'#fa2804',g*.72);
- halo(c,240,378,31,11,'#ff670d',g*.53);
  halo(c,240,345,36,33,'#100305',g*.77);
  c.restore();
  function bone(p){
@@ -4359,7 +4352,6 @@ function face(c,art,t,pose){
  const sweep=gate(t,.23,1.55);
  for(const dir of [-1,1]){
   halo(c,240+dir*(87+33*sweep),106+158*sweep,39,95,'#4ac1e8',.08+.18*Math.sin(Math.PI*sweep));
-  halo(c,240+dir*(56+u*14),348,46,45,'#ff4909',g*.48);
  }
  c.restore();
  // Following the actual slant of the sockets keeps the eye fires recessed.
@@ -4377,7 +4369,6 @@ function face(c,art,t,pose){
   fill(c,'M143 234L183 254Q155 251 143 234Z','#ffda95');
   halo(c,164,245,11,9,'#fffad4',e);
   halo(c,163,245,95,1.5,'#ff5b25',e*.61);
-  halo(c,157,327,49,52,'#fc2d08',g*.40);
   c.restore();
  }
  // Split diamond brand etched into the existing brow ridge.
@@ -4397,7 +4388,7 @@ function framing(c,t,w,art,pose){
  c.save();c.translate(0,y);
  halo(c,0,-100,850,590,'#0c3644',.32+.64*fade);
  halo(c,0,0,595*z,380*z,'#1a8191',.16+fade*.65);
- halo(c,0,120*z,720*z,370*z,'#ad370d',pose.glow*.8);
+ halo(c,0,120*z,720*z,370*z,'#0e3a46',pose.glow*.35);
  c.save();c.globalCompositeOperation='lighter';
  c.globalAlpha=.06+.30*fade;
  c.drawImage(art.cloud,-1100+t*21,-546,2090,1080);
