@@ -10,7 +10,7 @@ instance and open its dashboard cleanly.
 | --- | --- | --- |
 | `bs_task_manager_status` | Instance identity, build, phase, PID, start time | `GET /api/health` |
 | `bs_task_manager_metrics` | CPU/RAM pressure, GPU availability + key telemetry, local AI activity | `GET /api/status`, `GET /api/ai/activity` |
-| `bs_task_manager_ancilla` | Ancilla AI health; reports the graceful "engine not bundled" state | `GET /api/ancilla/status` |
+| `bs_task_manager_ancilla` | Ancilla AI health (`reachable`, `available`, `engine_name`, `engine_loaded`, `vram_mib`, `mode`, `stance`, `normal_mode`, `restore_pending`, `bench_paused`, `gpu_controller_state`, `frozen_count`, `windows_checked`, `reason`); never returns `request_token` or the raw payload | `GET /api/ancilla/status` |
 | `bs_task_manager_launch` | Confirms reachability, then opens the dashboard in the default browser | `GET /api/health` + `webbrowser.open` |
 
 ## Configuration

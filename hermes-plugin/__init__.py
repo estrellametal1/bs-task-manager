@@ -63,8 +63,11 @@ _ANCILLA_SCHEMA = {
     "name": "bs_task_manager_ancilla",
     "description": (
         "Report Ancilla AI health from a local BS Task Manager dashboard: "
-        "availability, mode and reason when the local engine is absent or "
-        "degraded. Loopback-only HTTP read."
+        "availability, engine name and load state, VRAM, mode/stance, "
+        "normal/restore/bench flags, GPU controller state, frozen-app and "
+        "checked-window counts, and reason when unavailable or degraded. "
+        "Loopback-only HTTP read; returns only documented status fields and "
+        "never exposes request tokens."
     ),
     "parameters": {"type": "object", "properties": {}, "required": []},
 }
@@ -195,20 +198,59 @@ def _metrics(ctx, **kwargs) -> str:
     return json.dumps(snapshot)
 
 
+def _scalar(value):
+    return value if isinstance(value, (str, int, float, bool)) else None
+
+
 def _ancilla(ctx, **kwargs) -> str:
     base = _base_of(ctx)
     code, data = _get(base, "/api/ancilla/status")
-    if code == 200 and isinstance(data, dict):
-        return json.dumps({"available": True, "payload": data})
-    reason = None
-    if isinstance(data, dict):
-        reason = data.get("error") or data.get("detail")
-    elif isinstance(data, str):
-        reason = data
+    if code != 200 or not isinstance(data, dict):
+        reason = None
+        if isinstance(data, dict):
+            reason = next(
+                (v for v in (data.get("error"), data.get("detail"), data.get("reason"))
+                 if isinstance(v, str) and v),
+                None,
+            )
+        elif isinstance(data, str) and data:
+            reason = data
+        return json.dumps({
+            "reachable": False,
+            "available": False,
+            "http_status": code,
+            "reason": reason or "Ancilla status unavailable on this instance",
+        })
+    base_state = data.get("base_state") if isinstance(data.get("base_state"), dict) else {}
+    available = bool(data.get("available")) if "available" in data else True
+    mode = _scalar(data.get("mode"))
+    stance = _scalar(base_state.get("stance"))
+    if mode is None:
+        mode = stance
+    reason = next(
+        (v for v in (data.get("reason"), data.get("detail"), data.get("error"))
+         if isinstance(v, str) and v),
+        None,
+    )
+    if not available and reason is None:
+        reason = "Ancilla engine not bundled or unavailable on this instance"
+    # Return only the documented scalar status fields; never forward the raw
+    # /api/ancilla/status payload (which includes the local CSRF request_token).
     return json.dumps({
-        "available": False,
-        "http_status": code,
-        "reason": reason or "Ancilla status unavailable on this instance",
+        "reachable": True,
+        "available": available,
+        "engine_name": _scalar(data.get("engine_name")),
+        "engine_loaded": _scalar(data.get("engine_loaded")),
+        "vram_mib": _scalar(data.get("vram_mib")),
+        "mode": mode,
+        "stance": stance,
+        "normal_mode": _scalar(base_state.get("normal_mode")),
+        "restore_pending": _scalar(base_state.get("restore_pending")),
+        "bench_paused": _scalar(base_state.get("bench_paused")),
+        "gpu_controller_state": _scalar(base_state.get("gpu_controller_state")),
+        "frozen_count": _scalar(data.get("frozen_count")),
+        "windows_checked": _scalar(data.get("windows_checked")),
+        "reason": reason,
     })
 
 
