@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import shutil
 import subprocess
 import sys
 import threading
@@ -38,6 +39,58 @@ def unfinished_session(root, device):
         if spec.get("uuid") == device:
             return not (folder/"CLOSED.json").exists()
     return False
+
+
+def _session_closed_or_dead(folder):
+    if (folder / "CLOSED.json").exists():
+        return True
+    status_file = folder / "STATUS.json"
+    if status_file.is_file():
+        try:
+            status = json.loads(status_file.read_bytes())
+        except (OSError, ValueError):
+            return False
+        pid = status.get("pid")
+        created = status.get("created")
+        if isinstance(pid, int) and not isinstance(pid, bool) and pid > 0:
+            if not psutil.pid_exists(pid):
+                return True
+            try:
+                proc = psutil.Process(pid)
+                if isinstance(created, (int, float)) and abs(proc.create_time() - created) > 0.01:
+                    return True
+            except psutil.NoSuchProcess:
+                return True
+            except psutil.Error:
+                return False
+    return False
+
+
+def prune_closed_sessions(root, keep=5, active_dir=None):
+    """Remove stale closed/dead session_* dirs older than the newest `keep` closed dirs."""
+    root = Path(root)
+    if not root.is_dir():
+        return 0
+    active_resolved = Path(active_dir).resolve() if active_dir is not None else None
+    closed = []
+    for folder in sorted(root.glob("session_*"), key=lambda d: d.stat().st_mtime_ns, reverse=True):
+        if not folder.is_dir():
+            continue
+        try:
+            if active_resolved is not None and folder.resolve() == active_resolved:
+                continue
+        except OSError:
+            continue
+        if _session_closed_or_dead(folder):
+            closed.append(folder)
+    removed = 0
+    for folder in closed[max(0, int(keep)):]:
+        try:
+            shutil.rmtree(folder)
+            removed += 1
+        except OSError:
+            pass
+    return removed
 
 
 class GPUControl:
@@ -156,6 +209,7 @@ class GPUControl:
         root = Path(os.environ["LOCALAPPDATA"])/"DeusTaskManager"/"GPU"
         root.mkdir(parents=True, exist_ok=True)
         reconcile = unfinished_session(root, self.sample["uuid"])
+        prune_closed_sessions(root, keep=5, active_dir=self.directory)
         directory = root/("session_"+uuid.uuid4().hex); directory.mkdir()
         # Restrict this one session. No changes to global permissions or other files.
         system = Path(os.environ["SystemRoot"])/"System32"
@@ -220,9 +274,14 @@ class GPUControl:
     def _request(self, value):
         if isinstance(value, dict) and set(value) == {"action","device"} and value["action"] == "select":
             return self.select(value["device"])
-        if not isinstance(value, dict) or set(value)-{"action", "settings", "profile", "acknowledge_risk", "acknowledge_upper_power"}:
+        if not isinstance(value, dict) or set(value)-{"action", "settings", "profile", "acknowledge_risk", "acknowledge_upper_power", "prepare_stock"}:
             raise ValueError("Invalid GPU command")
         action = value.get("action")
+        if "prepare_stock" in value:
+            if not isinstance(value["prepare_stock"], bool):
+                raise ValueError("prepare_stock must be a boolean")
+            if action != "tune":
+                raise ValueError("prepare_stock is only valid with action='tune'")
         if action == "enable":
             return self.enable()
         controller = self.snapshot()["controller"]

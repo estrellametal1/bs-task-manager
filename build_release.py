@@ -1,4 +1,4 @@
-"""BS Task Manager 0.13.6 portable build. Pinned inputs, privacy-scrubbed, no live state.
+"""BS Task Manager 0.13.7 portable build. Pinned inputs, privacy-scrubbed, no live state.
 
 Builds the die-cut-icon "BS Task Manager.exe" (PyInstaller onedir, _internal
 beside the EXE), the user-facing ZIP with START_HERE.txt, and RELEASE_MANIFEST.json
@@ -25,8 +25,8 @@ BUILD = HERE / "build"
 STAGE = BUILD / "source"
 APP_NAME = "BSTaskManager"
 EXE_NAME = "BS Task Manager"
-VERSION = "0.13.6"
-BUILD_ID = "DEUS_TM_0136_20261221"
+VERSION = "0.13.7"
+BUILD_ID = "DEUS_TM_0137_20261228"
 APP_ID = "DEUS_TASK_MANAGER_PORTABLE"
 ASSETS = ("index.html", "suite.js", "suite.css", "portable_ui.js")
 BINARY_ASSETS = ("ancilla_bin/deus_ancilla.exe", "ancilla_bin/brainslayer_roar.wav",
@@ -37,8 +37,9 @@ TEXT_SUFFIXES = {".py", ".js", ".css", ".html", ".ps1", ".txt", ".json"}
 # the owner-specific literals it hunts for (keeps public-tree greps clean).
 PRIVATE_PATTERN = re.compile(
     r"(?i)(?:" + "|".join((
-        r"F:[\\/]", r"C:[\\/]+Users[\\/]", r"00_PROJECT_BACKLOG",
+        r"F:[\\/]", r"[A-Za-z]:[\\/]+Users[\\/]", "00_PROJECT_" + "BACKLOG",
         "CEC_" + "ACCELERATION" + "_WORKTREE",
+        "VOLITION-" + "1M", "hermes-" + "native",
         r"\bAa" + "ron\b", r"\best" + "re\b", "Super " + "Attorney",
     )) + r")"
 )
@@ -47,7 +48,7 @@ FORBIDDEN_NAMES = {
     "extended_observer.py", "fabric_evidence.py", "fabric_results.py",
     "fabric_runtime.py"
 }
-START_HERE = """BS TASK MANAGER 0.13.6 - PORTABLE WINDOWS x64
+START_HERE = """BS TASK MANAGER 0.13.7 - PORTABLE WINDOWS x64
 BrainSlayer OS / DNAi Task Manager Suite / EMP Software (Estrella Metal Productions)
 
 QUICK START
@@ -63,7 +64,11 @@ before running it. Keep Windows security settings enabled.
 GOOD TO KNOW
 - Open Performance > Customize to rearrange charts or individual drives.
   Disk activity groups the physical drives. Storage details opens the full view.
-- Open Tuner & Fans for NVIDIA controls and compatible ASUS profiles.
+- Open Tuner & Fans for unified CPU + RAM + GPU Apex Auto-Tune, one-click
+  Restore All to Stock, the single visible Permissions & Options bar, NVIDIA controls,
+  and compatible ASUS presets. Windows controls cover power plans, 1.0 ms kernel timer,
+  P/E-core steering, RAM working-set trim, and NVML GPU limits; BIOS/UEFI settings
+  (XMP/EXPO, DRAM timings, BCLK, voltages) require motherboard firmware.
   Read the live limits and risks before enabling hardware changes.
 - Open Startup apps to review and change Windows sign-in entries.
   Install vendor drivers separately. No overclock is applied at startup.
@@ -256,7 +261,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--inputs", type=Path, required=True)
     parser.add_argument("--release", type=Path, required=True,
-                        help="Absolute destination folder for the 0.13.6 release artifacts")
+                        help="Absolute destination folder for the 0.13.7 release artifacts")
     parser.add_argument("--nsis", type=Path, help="Path to makensis.exe for the optional per-user setup")
     args = parser.parse_args()
     if args.nsis:
@@ -303,8 +308,11 @@ def main():
     app_files = sorted(p.relative_to(app_dir).as_posix()
                        for p in app_dir.rglob("*") if p.is_file())
     for name in app_files:
-        if any(part.lower() in {"data", "logs", ".venv", "uv-cache"} for part in Path(name).parts):
+        parts_lower = {part.lower() for part in Path(name).parts}
+        if parts_lower & {"data", "logs", ".venv", "uv-cache", ".git", ".pytest_cache", "__pycache__"}:
             raise RuntimeError("Runtime or build state appeared in the release folder")
+        if name.lower().endswith((".tmp", ".bak", ".pyc")):
+            raise RuntimeError(f"Unexpected temporary or compiled artifact in release folder: {name}")
     manifest = {
         "application_id": APP_ID, "build_id": BUILD_ID, "version": VERSION,
         "product_name": "BS Task Manager", "target": "Windows x64",
@@ -315,6 +323,8 @@ def main():
     json_write(app_dir / "PACKAGE_MANIFEST.json", manifest)
     app_files.append("PACKAGE_MANIFEST.json")
     # The outer release manifest covers the completed package manifest.
+    if PRIVATE_PATTERN.search(START_HERE):
+        raise RuntimeError("Owner-specific literal in START_HERE")
     start_here = release / "START_HERE.txt"
     start_here.write_text(START_HERE, encoding="utf-8")
     archive = release / f"BS-Task-Manager-{VERSION}-Windows-x64-Portable.zip"

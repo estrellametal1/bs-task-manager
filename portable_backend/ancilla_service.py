@@ -36,6 +36,7 @@ from ctypes import wintypes
 import datetime as dt
 import functools
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -47,6 +48,9 @@ import time
 from typing import Any
 
 import psutil
+from gpu_broker import competing_controller
+from gpu_policy import apex_for_probe
+from gpu_workloads import APEX, OWNER_WORKLOADS, canonical_profile, idle_for_sweep, is_idle_utilization
 
 if os.name == "nt":
     import winsound
@@ -1040,28 +1044,6 @@ class FlightRecorder:
         self._thread = threading.Thread(target=self._loop, name="Ancilla-Flight-Recorder", daemon=True)
         self._thread.start()
 
-    def play_boot_roar(self) -> dict[str, Any]:
-        """Play the BrainSlayer combat roar asynchronously via Windows winsound.
-
-        Used on localhost launch when Chromium suspends Web Audio autoplay before the
-        first user click. Never blocks and never raises.
-        """
-        if self._bench_paused:
-            return {"ok": False, "played": False, "reason": "0-FX BENCH mode active"}
-        wav_path = resolve_roar_wav(HERE)
-        if wav_path is None:
-            return {"ok": False, "played": False, "reason": "brainslayer_roar.wav not found"}
-        if os.name != "nt" or winsound is None:
-            return {"ok": False, "played": False, "reason": "winsound requires Windows"}
-        try:
-            winsound.PlaySound(
-                str(wav_path),
-                winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT,
-            )
-            return {"ok": True, "played": True, "file": wav_path.name}
-        except Exception as exc:
-            return {"ok": False, "played": False, "reason": f"{type(exc).__name__}: {exc}"}
-
     def stop(self) -> None:
         self._stop.set()
         try:
@@ -1414,28 +1396,6 @@ class Autopilot:
         with self._lock:
             self._paused = bool(paused)
 
-    def play_boot_roar(self) -> dict[str, Any]:
-        """Play the BrainSlayer combat roar asynchronously via Windows winsound.
-
-        Used on localhost launch when Chromium suspends Web Audio autoplay before the
-        first user click. Never blocks and never raises.
-        """
-        if self._bench_paused:
-            return {"ok": False, "played": False, "reason": "0-FX BENCH mode active"}
-        wav_path = resolve_roar_wav(HERE)
-        if wav_path is None:
-            return {"ok": False, "played": False, "reason": "brainslayer_roar.wav not found"}
-        if os.name != "nt" or winsound is None:
-            return {"ok": False, "played": False, "reason": "winsound requires Windows"}
-        try:
-            winsound.PlaySound(
-                str(wav_path),
-                winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT,
-            )
-            return {"ok": True, "played": True, "file": wav_path.name}
-        except Exception as exc:
-            return {"ok": False, "played": False, "reason": f"{type(exc).__name__}: {exc}"}
-
     def stop(self) -> None:
         with self._lock:
             self._enabled = False
@@ -1715,6 +1675,25 @@ class AncillaService:
         self.flight = FlightRecorder(self)
         self.autopilot = Autopilot(self)
         self.xray = ProcessXRay(self)
+        self._unified_lock = threading.Lock()
+        self._unified_gen = 0
+        self._unified_stop = threading.Event()
+        self._unified_thread: threading.Thread | None = None
+        self._unified_state: dict[str, Any] = {
+            "active": False,
+            "phase": "IDLE",
+            "profile": None,
+            "job_id": None,
+            "started_at": None,
+            "finished_at": None,
+            "error": None,
+            "cpu_summary": None,
+            "ram_audit": None,
+            "gpu_summary": None,
+            "candidate": None,
+            "applied": None,
+            "boundaries": list(NON_TUNED_BOUNDARIES),
+        }
         if os.name == "nt":
             self._scheme_names(force=True)  # discover/validate installed power GUIDs once at init
 
@@ -1741,6 +1720,15 @@ class AncillaService:
             return {"ok": False, "played": False, "reason": f"{type(exc).__name__}: {exc}"}
 
     def stop(self) -> None:
+        with self._unified_lock:
+            self._unified_gen += 1
+            self._unified_stop.set()
+            ut = self._unified_thread
+        if ut is not None and ut.is_alive():
+            try:
+                ut.join(timeout=3.0)
+            except Exception:
+                pass
         self.stop_voice()
         try:
             self.autopilot.stop()
@@ -1799,7 +1787,19 @@ class AncillaService:
             self._schemes_at = now
         return self._schemes_cache
 
+    def _prune_touched(self) -> None:
+        for pid, entry in list(self._touched.items()):
+            try:
+                proc = psutil.Process(pid)
+                if proc.create_time() != entry.get("created") or not proc.is_running():
+                    self._touched.pop(pid, None)
+            except psutil.NoSuchProcess:
+                self._touched.pop(pid, None)
+            except psutil.Error:
+                continue
+
     def _read_base_state(self) -> dict[str, Any]:
+        self._prune_touched()
         state: dict[str, Any] = {"stance": self._stance, "power_scheme": None, "power_scheme_guid": None,
                                  "timer_ms": _timer_ms_now(), "topology": self.topology(),
                                  "ecoqos_pids": [], "steered_pids": sorted(self._touched.keys()),
@@ -1936,6 +1936,7 @@ class AncillaService:
 
     def _bloat_candidates(self, min_rss_mib: float = 120.0, cap: int = 24) -> tuple[list[tuple[int, str, int]], int | None]:
         """On-demand enumeration (stance apply is user-triggered, never a background loop)."""
+        self._prune_touched()
         fg = _foreground_pid() if os.name == "nt" else None
         protected = self._protected_pids()
         out: list[tuple[int, str, int]] = []
@@ -2282,15 +2283,637 @@ class AncillaService:
                    "baseline": baseline, "include_hygiene": self._include_hygiene}
         self._last_receipt = receipt
         self._last_stance_at = _utc_iso()
+        summary = ("Normal mode active. Windows manages CPU scheduling." if ok else
+                   "Normal mode incomplete. Retry to restore the remaining CPU settings.") if normal else (
+                   "Baseline restored. Stance cleared." if ok else "Baseline restore incomplete. Retry restore.")
         if normal:
-            summary = ("Normal mode active. Windows manages CPU scheduling." if ok else
-                       "Normal mode incomplete. Retry to restore the remaining CPU settings.")
             summary += " Autopilot and workload hygiene off. No GPU command sent."
-        else:
-            summary = "Baseline restored. Stance cleared." if ok else "Baseline restore incomplete. Retry restore."
         return {"ok": ok, "summary": " ".join([summary] + [step["note"] for step in steps]),
                 "normal_mode": self._normal_mode, "restore_pending": self._restore_pending,
                 "base_state_receipt": receipt}
+
+    def ram_audit(self) -> dict[str, Any]:
+        """Read-only RAM & SMBIOS DIMM audit; never writes BIOS/XMP or timings."""
+        total_b = avail_b = used_b = pct = None
+        vm_ok = False
+        try:
+            vm = psutil.virtual_memory()
+            total_b = int(vm.total)
+            avail_b = int(vm.available)
+            used_b = max(0, total_b - avail_b)
+            pct = round((used_b / total_b) * 100.0, 1) if total_b > 0 else None
+            vm_ok = total_b > 0
+        except (psutil.Error, OSError):
+            pass
+
+        inv = {}
+        if self.observer is not None:
+            try:
+                snap = self.observer.snapshot() or {}
+                inv = (snap.get("system") or {}).get("hardware_inventory") or {}
+            except Exception:
+                inv = {}
+        mem_prov = ((inv.get("providers") or {}).get("memory") or {}) if isinstance(inv, dict) else {}
+        mem_status = mem_prov.get("status")
+        mem_data = (mem_prov.get("data") or {}) if isinstance(mem_prov, dict) else {}
+        raw_slots = mem_data.get("slots") if isinstance(mem_data, dict) else None
+        dimms: list[dict[str, Any]] = []
+        cfg_speeds: list[int | float] = []
+        rated_speeds: list[int | float] = []
+        unit = "MT/s"
+        if isinstance(raw_slots, list):
+            for slot in raw_slots:
+                if not isinstance(slot, dict):
+                    continue
+                occupancy = slot.get("occupancy") or "UNKNOWN"
+                rated = slot.get("rated_speed_raw")
+                configured = slot.get("configured_speed_raw")
+                s_unit = slot.get("speed_unit") or "MT/s"
+                if occupancy == "POPULATED" and s_unit:
+                    unit = s_unit
+                valid_rated = not isinstance(rated, bool) and isinstance(rated, (int, float)) and rated > 0
+                valid_cfg = not isinstance(configured, bool) and isinstance(configured, (int, float)) and configured > 0
+                underclocked = occupancy == "POPULATED" and valid_rated and valid_cfg and configured < rated
+                if occupancy == "POPULATED":
+                    if valid_cfg:
+                        cfg_speeds.append(configured)
+                    if valid_rated:
+                        rated_speeds.append(rated)
+                dimms.append({
+                    "device_locator": slot.get("device_locator"),
+                    "occupancy": occupancy,
+                    "capacity_bytes": slot.get("capacity_bytes"),
+                    "memory_type": slot.get("memory_type"),
+                    "manufacturer": slot.get("manufacturer"),
+                    "part_number": slot.get("part_number"),
+                    "rated_speed_raw": rated,
+                    "configured_speed_raw": configured,
+                    "speed_unit": s_unit,
+                    "configured_voltage_mv": slot.get("configured_voltage_mv"),
+                    "xmp_underclocked": underclocked,
+                })
+
+        inventory_available = bool(dimms) and mem_status in ("READY", "PARTIAL")
+        populated_count = sum(1 for d in dimms if d["occupancy"] == "POPULATED")
+        reported_slots = mem_data.get("reported_slots") if isinstance(mem_data, dict) else None
+        if reported_slots is None and dimms:
+            reported_slots = len(dimms)
+        any_underclocked = any(d["xmp_underclocked"] for d in dimms)
+        min_cfg = min(cfg_speeds) if cfg_speeds else None
+        max_rated = max(rated_speeds) if rated_speeds else None
+        if not inventory_available:
+            xmp_note = "Unavailable"
+        elif any_underclocked and min_cfg is not None and max_rated is not None:
+            xmp_note = (f"BIOS XMP/EXPO underclocked: configured {min_cfg} < rated {max_rated} {unit}. "
+                        "Enable XMP/EXPO in motherboard BIOS/UEFI (not writable from Windows).")
+        elif cfg_speeds:
+            xmp_note = f"Running at rated speed ({max(cfg_speeds)} {unit}). DDR5 timings/XMP are BIOS-only."
+        else:
+            xmp_note = "Unavailable"
+        return {
+            "available": vm_ok,
+            "total_bytes": total_b,
+            "available_bytes": avail_b,
+            "used_bytes": used_b,
+            "used_percent": pct,
+            "inventory_status": mem_status if inventory_available else "Unavailable",
+            "dimms": dimms,
+            "populated_slots": populated_count,
+            "reported_slots": reported_slots,
+            "configured_speed_raw": min_cfg,
+            "rated_speed_raw": max_rated,
+            "speed_unit": unit,
+            "xmp_underclocked": any_underclocked,
+            "xmp_note": xmp_note,
+            "windows_tunable_note": (
+                "Windows controls cover working-set hygiene trim and background process priority; "
+                "BIOS/UEFI XMP/EXPO, DDR5 timings, and DIMM voltages cannot be modified from Windows."
+            ),
+            "non_tuned_boundaries": list(NON_TUNED_BOUNDARIES),
+        }
+
+    def unified_tune_state(self) -> dict[str, Any]:
+        with self._unified_lock:
+            return dict(self._unified_state)
+
+    def _unified_cancelled(self, gen: int) -> bool:
+        with self._unified_lock:
+            return self._unified_stop.is_set() or self._unified_gen != gen
+
+    def _set_unified_fields(self, gen: int, **fields: Any) -> bool:
+        with self._unified_lock:
+            if self._unified_gen != gen:
+                return False
+            self._unified_state.update(fields)
+            return True
+
+    def _submit_gpu_spaced(self, cmd: dict[str, Any], *, gen: int | None = None, manual: bool = True) -> dict[str, Any] | None:
+        """Wait past GPUControl's command spacing/ack and submit under policy lock."""
+        deadline = time.monotonic() + 6.0
+        def _wait(delay: float) -> bool:
+            if gen is not None:
+                self._unified_stop.wait(delay)
+                return not self._unified_cancelled(gen)
+            time.sleep(delay)
+            return True
+
+        while True:
+            if gen is not None and self._unified_cancelled(gen):
+                return None
+            last_req = getattr(self.gpu, "last_request", None)
+            if isinstance(last_req, dict) and isinstance(last_req.get("at"), (int, float)):
+                rem = 2.05 - (time.time() - last_req["at"])
+                if rem > 0 and time.monotonic() < deadline:
+                    if not _wait(min(0.25, rem)):
+                        return None
+                    continue
+            with self._gpu_policy_lock:
+                if gen is not None and self._unified_cancelled(gen):
+                    return None
+                try:
+                    return self._submit_gpu_job(cmd, manual=manual)
+                except ValueError as exc:
+                    msg = str(exc)
+                    retryable = ("Await prior command acknowledgment" in msg
+                                 or "Prior command lacks acknowledgment" in msg)
+                    if retryable and time.monotonic() < deadline:
+                        pass
+                    else:
+                        raise
+            if not _wait(0.25):
+                return None
+
+    def run_unified_tune(self, options: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Coordinated CPU Apex + RAM audit/hygiene + GPU Stock-prep & measured sweep/apply."""
+        opts = options if isinstance(options, dict) else {}
+        profile = canonical_profile(opts.get("profile", APEX))
+        if profile not in OWNER_WORKLOADS:
+            raise ValueError("Choose Gaming, Math & Science, AI Work or Apex")
+        if opts.get("acknowledge_risk") is not True:
+            raise ValueError("Explicit risk acknowledgment (acknowledge_risk=True) required")
+        if profile == APEX and opts.get("acknowledge_upper_power") is not True:
+            raise ValueError("Apex requires explicit upper-power acknowledgment (acknowledge_upper_power=True)")
+        auto_apply = opts.get("auto_apply", True)
+        if not isinstance(auto_apply, bool):
+            raise ValueError("auto_apply must be a boolean")
+        include_hygiene = opts.get("include_hygiene")
+        if include_hygiene is not None and not isinstance(include_hygiene, bool):
+            raise ValueError("include_hygiene must be a boolean")
+        respect_manual_gpu = opts.get("respect_manual_gpu")
+        if respect_manual_gpu is not None and not isinstance(respect_manual_gpu, bool):
+            raise ValueError("respect_manual_gpu must be a boolean")
+
+        if self.gpu is None:
+            raise ValueError("No GPU controller configured")
+        with self._unified_lock:
+            if self._unified_state["active"] or (self._unified_thread is not None and self._unified_thread.is_alive()):
+                raise RuntimeError("Unified Auto-Tune is already running")
+        snap = self.gpu.snapshot() or {}
+        ctrl_state = self._controller_state(snap)
+        if ctrl_state not in GPU_PRESET_READY:
+            raise ValueError(f"Enable the GPU controller first (current state: {ctrl_state})")
+        conflicts = competing_controller()
+        if conflicts:
+            raise ValueError("Close competing GPU controllers first: " + ", ".join(sorted(set(conflicts))))
+        sample = snap.get("sample") or {}
+        if not sample.get("available"):
+            raise ValueError("Live GPU telemetry required")
+        temp = sample.get("temperature_c")
+        if isinstance(temp, bool) or not isinstance(temp, (int, float)) or not math.isfinite(temp) or not 0 < temp < 65:
+            raise ValueError("GPU temperature must be below 65 C before tuning")
+        if profile in ("AI Work", APEX) or "vram_used_bytes" in sample:
+            total, used = sample.get("vram_total_bytes"), sample.get("vram_used_bytes")
+            if (isinstance(total, bool) or isinstance(used, bool)
+                    or not isinstance(total, (int, float)) or not isinstance(used, (int, float))
+                    or not math.isfinite(total) or not math.isfinite(used)
+                    or not (0 <= used < total and total - used >= 2 * 1024**3 and used < total * 0.8)):
+                raise ValueError("Close GPU workloads and release VRAM before tuning")
+        util = sample.get("utilization_percent")
+        if isinstance(util, bool) or not isinstance(util, (int, float)) or not math.isfinite(util) or not 0 <= util <= 100:
+            raise ValueError("Invalid GPU utilization telemetry")
+        if "power_w" in sample and sample["power_w"] is not None:
+            pw = sample["power_w"]
+            if isinstance(pw, bool) or not isinstance(pw, (int, float)) or not math.isfinite(pw) or pw <= 0:
+                raise ValueError("Invalid GPU power telemetry")
+        if not is_idle_utilization(sample):
+            pstate = sample.get("pstate")
+            power_obj = sample.get("power")
+            raw_def = power_obj.get("default_w") if isinstance(power_obj, dict) else None
+            default_w = float(raw_def) if (not isinstance(raw_def, bool) and isinstance(raw_def, (int, float)) and math.isfinite(raw_def) and raw_def > 0) else 450.0
+            pw = sample.get("power_w")
+            settle_ok = bool(pstate) and (pw is None or pw <= max(95.0, 0.25 * default_w))
+            if not settle_ok:
+                raise ValueError("GPU is busy; wait for idle before starting Unified Auto-Tune")
+        if profile == APEX and not apex_for_probe(sample):
+            raise ValueError("Apex tuning is unavailable on this GPU")
+
+        manual_gpu_lock = True if respect_manual_gpu is None else respect_manual_gpu
+        if respect_manual_gpu is not None:
+            self._gpu_policy(respect_manual_gpu)
+
+        ram_info = self.ram_audit()
+        with self._unified_lock:
+            if self._unified_state["active"] or (self._unified_thread is not None and self._unified_thread.is_alive()):
+                raise RuntimeError("Unified Auto-Tune is already running")
+            self._unified_gen += 1
+            gen = self._unified_gen
+            self._unified_stop.clear()
+            self._unified_state = {
+                "active": True,
+                "phase": "CPU_APEX",
+                "profile": profile,
+                "job_id": None,
+                "started_at": _utc_iso(),
+                "finished_at": None,
+                "error": None,
+                "cpu_summary": None,
+                "ram_audit": ram_info,
+                "gpu_summary": None,
+                "candidate": None,
+                "applied": None,
+                "boundaries": list(NON_TUNED_BOUNDARIES),
+            }
+            thread = threading.Thread(
+                target=self._unified_worker,
+                args=(gen, profile, auto_apply, include_hygiene, manual_gpu_lock),
+                name=f"Ancilla-Unified-Tune-{gen}",
+                daemon=True,
+            )
+            self._unified_thread = thread
+            thread.start()
+        return {
+            "ok": True,
+            "started": True,
+            "generation": gen,
+            "profile": profile,
+            "unified_tune": self.unified_tune_state(),
+            "summary": f"Unified CPU + RAM + GPU ({profile}) Auto-Tune started.",
+        }
+
+    def _unified_worker(self, gen: int, profile: str, auto_apply: bool,
+                        include_hygiene: bool | None, manual_gpu_lock: bool = True) -> None:
+        try:
+            if self._unified_cancelled(gen):
+                self._set_unified_fields(gen, active=False, phase="CANCELLED", finished_at=_utc_iso())
+                return
+            stance_res = self.apply_stance(
+                "apex",
+                respect_manual_gpu=True,
+                include_hygiene=include_hygiene,
+                source="unified_tune",
+            )
+            if not manual_gpu_lock:
+                self._gpu_policy(False)
+            ram_info = self.ram_audit()
+            self._set_unified_fields(gen, cpu_summary=stance_res.get("summary"), ram_audit=ram_info)
+            if not stance_res.get("ok"):
+                self._set_unified_fields(
+                    gen,
+                    active=False,
+                    phase="FAILED",
+                    error=stance_res.get("summary") or "CPU Apex stance failed",
+                    finished_at=_utc_iso(),
+                )
+                return
+            if self._unified_cancelled(gen):
+                self._set_unified_fields(gen, active=False, phase="CANCELLED", finished_at=_utc_iso())
+                return
+
+            tune_cmd: dict[str, Any] = {
+                "action": "tune",
+                "profile": profile,
+                "acknowledge_risk": True,
+                "prepare_stock": True,
+            }
+            if profile == APEX:
+                tune_cmd["acknowledge_upper_power"] = True
+            reply = self._submit_gpu_spaced(tune_cmd, gen=gen, manual=manual_gpu_lock)
+            if reply is None or self._unified_cancelled(gen):
+                self._set_unified_fields(gen, active=False, phase="CANCELLED", finished_at=_utc_iso())
+                return
+            job_id = reply.get("id")
+            if reply.get("state") != "QUEUED" or not isinstance(job_id, str) or not job_id:
+                self._set_unified_fields(
+                    gen,
+                    active=False,
+                    phase="FAILED",
+                    error=f"GPU sweep rejected: {reply}",
+                    finished_at=_utc_iso(),
+                )
+                return
+            self._set_unified_fields(gen, phase="GPU_SWEEP", job_id=job_id)
+
+            ctrl: dict[str, Any] = {}
+            cstate = "QUEUED"
+            terminal = {"CANDIDATE_MEASURED", "NO_CONSISTENT_GAIN", "FAILED",
+                        "RECOVERY_REQUIRED", "STOPPED", "CONTROLLER_FAILED"}
+            deadline = time.monotonic() + 420.0
+            while time.monotonic() < deadline:
+                if self._unified_cancelled(gen):
+                    try:
+                        self.gpu.request({"action": "cancel"})
+                    except Exception:
+                        pass
+                    self._set_unified_fields(gen, active=False, phase="CANCELLED", finished_at=_utc_iso())
+                    return
+                snap = self.gpu.snapshot() or {}
+                candidate_ctrl = snap.get("controller") or {}
+                if candidate_ctrl.get("id") == job_id:
+                    ctrl = candidate_ctrl
+                    cstate = str(ctrl.get("state") or "")
+                    if cstate in terminal:
+                        break
+                    done = ctrl.get("completed_trials")
+                    total_trials = ctrl.get("total_trials")
+                    if isinstance(done, int) and isinstance(total_trials, int) and total_trials > 0:
+                        self._set_unified_fields(gen, gpu_summary=f"GPU {profile} sweep: {done}/{total_trials} trials")
+                self._unified_stop.wait(0.25)
+            else:
+                try:
+                    self.gpu.request({"action": "cancel"})
+                except Exception:
+                    pass
+                self._set_unified_fields(
+                    gen,
+                    active=False,
+                    phase="FAILED",
+                    error="GPU sweep timed out",
+                    finished_at=_utc_iso(),
+                )
+                return
+
+            if self._unified_cancelled(gen):
+                self._set_unified_fields(gen, active=False, phase="CANCELLED", finished_at=_utc_iso())
+                return
+            if cstate == "NO_CONSISTENT_GAIN":
+                self._set_unified_fields(
+                    gen,
+                    active=False,
+                    phase="COMPLETED",
+                    finished_at=_utc_iso(),
+                    candidate=ctrl,
+                    applied=False,
+                    gpu_summary="No consistent GPU gain over Stock; verified Stock retained.",
+                )
+                return
+            if cstate != "CANDIDATE_MEASURED":
+                self._set_unified_fields(
+                    gen,
+                    active=False,
+                    phase="FAILED",
+                    finished_at=_utc_iso(),
+                    candidate=ctrl,
+                    applied=False,
+                    error=ctrl.get("error") or f"GPU sweep ended in state {cstate}",
+                )
+                return
+            if not auto_apply:
+                self._set_unified_fields(
+                    gen,
+                    active=False,
+                    phase="COMPLETED",
+                    finished_at=_utc_iso(),
+                    candidate=ctrl,
+                    applied=False,
+                    gpu_summary="Measured GPU candidate ready (auto_apply=False); Stock retained.",
+                )
+                return
+            if ctrl.get("stock_restored") is not True or not isinstance(ctrl.get("settings"), dict):
+                self._set_unified_fields(
+                    gen,
+                    active=False,
+                    phase="FAILED",
+                    finished_at=_utc_iso(),
+                    candidate=ctrl,
+                    applied=False,
+                    error="Measured candidate did not confirm stock_restored=True",
+                )
+                return
+
+            self._set_unified_fields(gen, phase="GPU_APPLY", candidate=ctrl)
+            apply_cmd: dict[str, Any] = {
+                "action": "apply",
+                "settings": dict(ctrl["settings"]),
+                "acknowledge_risk": True,
+            }
+            if profile == APEX:
+                apply_cmd["profile"] = APEX
+                apply_cmd["acknowledge_upper_power"] = True
+            apply_reply = self._submit_gpu_spaced(apply_cmd, gen=gen, manual=manual_gpu_lock)
+            if apply_reply is None or self._unified_cancelled(gen):
+                self._set_unified_fields(gen, active=False, phase="CANCELLED", finished_at=_utc_iso())
+                return
+            apply_job_id = apply_reply.get("id")
+            if apply_reply.get("state") != "QUEUED" or not isinstance(apply_job_id, str) or not apply_job_id:
+                self._set_unified_fields(
+                    gen,
+                    active=False,
+                    phase="FAILED",
+                    finished_at=_utc_iso(),
+                    error=f"Applying measured GPU candidate failed to queue: {apply_reply}",
+                )
+                return
+            self._set_unified_fields(gen, job_id=apply_job_id)
+
+            apply_ctrl: dict[str, Any] = {}
+            astate = "QUEUED"
+            apply_terminal = {"APPLIED_READBACK_VERIFIED", "FAILED", "RECOVERY_REQUIRED", "STOPPED", "CONTROLLER_FAILED"}
+            apply_deadline = time.monotonic() + 20.0
+            while time.monotonic() < apply_deadline:
+                if self._unified_cancelled(gen):
+                    self._set_unified_fields(gen, active=False, phase="CANCELLED", finished_at=_utc_iso())
+                    return
+                snap = self.gpu.snapshot() or {}
+                candidate_ctrl = snap.get("controller") or {}
+                if candidate_ctrl.get("id") == apply_job_id:
+                    apply_ctrl = candidate_ctrl
+                    astate = str(apply_ctrl.get("state") or "")
+                    if astate in apply_terminal:
+                        break
+                self._unified_stop.wait(0.2)
+
+            if astate == "APPLIED_READBACK_VERIFIED":
+                s = ctrl["settings"]
+                self._set_unified_fields(
+                    gen,
+                    active=False,
+                    phase="COMPLETED",
+                    finished_at=_utc_iso(),
+                    applied=True,
+                    gpu_summary=(f"Applied verified {profile} settings "
+                                 f"({s.get('power_limit_w')} W, +{s.get('core_offset_mhz')} MHz core)."),
+                )
+            else:
+                self._set_unified_fields(
+                    gen,
+                    active=False,
+                    phase="FAILED",
+                    finished_at=_utc_iso(),
+                    applied=False,
+                    error=apply_ctrl.get("error") or f"GPU apply ended in state {astate}",
+                )
+        except Exception as exc:
+            self._set_unified_fields(
+                gen,
+                active=False,
+                phase="FAILED",
+                finished_at=_utc_iso(),
+                error=str(exc),
+            )
+
+    def cancel_unified_tune(self) -> dict[str, Any]:
+        with self._unified_lock:
+            was_active = bool(self._unified_state["active"])
+            self._unified_gen += 1
+            self._unified_stop.set()
+            ut = self._unified_thread
+            if was_active:
+                self._unified_state["phase"] = "CANCELLED"
+                self._unified_state["active"] = False
+                self._unified_state["finished_at"] = _utc_iso()
+        if self.gpu is not None:
+            try:
+                ctrl_state = self._controller_state(self.gpu.snapshot() or {})
+                if ctrl_state in {"TUNING", "PREPARED"}:
+                    self.gpu.request({"action": "cancel"})
+            except Exception:
+                pass
+        if ut is not None and ut.is_alive():
+            try:
+                ut.join(timeout=1.0)
+            except Exception:
+                pass
+        return {
+            "ok": True,
+            "cancelled": True,
+            "was_active": was_active,
+            "unified_tune": self.unified_tune_state(),
+            "summary": "Unified Auto-Tune cancellation requested.",
+        }
+
+    def restore_all(self, include_board_fans: bool = False) -> dict[str, Any]:
+        """One-click coordinated restore: cancel tuning, unwind CPU/timer/PIDs, reset GPU to Stock."""
+        if not isinstance(include_board_fans, bool):
+            raise ValueError("include_board_fans must be a boolean")
+        with self._unified_lock:
+            self._unified_gen += 1
+            self._unified_stop.set()
+            ut = self._unified_thread
+        if ut is not None and ut.is_alive():
+            try:
+                ut.join(timeout=1.5)
+            except Exception:
+                pass
+        with self._unified_lock:
+            self._unified_state = {
+                "active": False,
+                "phase": "IDLE",
+                "profile": None,
+                "job_id": None,
+                "started_at": None,
+                "finished_at": _utc_iso(),
+                "error": None,
+                "cpu_summary": None,
+                "ram_audit": None,
+                "gpu_summary": None,
+                "candidate": None,
+                "applied": False,
+                "boundaries": list(NON_TUNED_BOUNDARIES),
+            }
+
+        if self.gpu is not None:
+            try:
+                snap = self.gpu.snapshot() or {}
+                if self._controller_state(snap) == "TUNING":
+                    self.gpu.request({"action": "cancel"})
+                    cancel_deadline = time.monotonic() + 8.0
+                    while time.monotonic() < cancel_deadline:
+                        snap = self.gpu.snapshot() or {}
+                        if self._controller_state(snap) != "TUNING":
+                            break
+                        time.sleep(0.25)
+            except Exception:
+                pass
+
+        cpu_res = self.set_normal_mode()
+
+        gpu_receipt: dict[str, Any] = {"ok": True, "skipped": True, "state": "NO_BROKER", "note": "No GPU controller."}
+        if self.gpu is not None:
+            try:
+                snap = self.gpu.snapshot() or {}
+                ctrl_state = self._controller_state(snap)
+                sample = snap.get("sample") or {}
+                resettable = GPU_PRESET_READY | {"RECOVERY_REQUIRED", "FAILED"}
+                if ctrl_state in resettable and sample.get("available"):
+                    reply = self._submit_gpu_spaced({"action": "reset", "acknowledge_risk": True})
+                    reset_id = reply.get("id") if isinstance(reply, dict) else None
+                    if not isinstance(reply, dict) or reply.get("state") != "QUEUED" or not isinstance(reset_id, str):
+                        gpu_receipt = {"ok": False, "state": ctrl_state, "error": f"GPU reset rejected: {reply}"}
+                    else:
+                        final_state = "QUEUED"
+                        final_ctrl: dict[str, Any] = {}
+                        reset_deadline = time.monotonic() + 12.0
+                        while time.monotonic() < reset_deadline:
+                            s = self.gpu.snapshot() or {}
+                            c = s.get("controller") or {}
+                            if c.get("id") == reset_id:
+                                final_ctrl = c
+                                final_state = str(c.get("state") or "")
+                                if final_state in {"APPLIED_READBACK_VERIFIED", "FAILED", "RECOVERY_REQUIRED",
+                                                   "CONTROLLER_FAILED", "STOPPED"}:
+                                    break
+                            time.sleep(0.2)
+                        gpu_receipt = {
+                            "ok": final_state == "APPLIED_READBACK_VERIFIED",
+                            "state": final_state,
+                            "id": reset_id,
+                            "error": final_ctrl.get("error"),
+                            "note": ("GPU restored to Stock clocks, power and firmware auto fans."
+                                     if final_state == "APPLIED_READBACK_VERIFIED"
+                                     else f"GPU reset ended in state {final_state}."),
+                        }
+                elif ctrl_state in {"NOT_ENABLED", "STOPPED", "UNAVAILABLE", "CONTROLLER_FAILED", "ENABLE_CANCELLED_OR_FAILED"}:
+                    gpu_receipt = {"ok": True, "skipped": True, "state": ctrl_state,
+                                   "note": f"GPU controller not active ({ctrl_state}); no GPU settings applied."}
+                else:
+                    gpu_receipt = {"ok": False, "skipped": True, "state": ctrl_state,
+                                   "note": f"GPU controller in state '{ctrl_state}'; reset not completed."}
+            except Exception as exc:
+                gpu_receipt = {"ok": False, "state": "ERROR", "error": str(exc)}
+
+        board_receipt: dict[str, Any] = {"ok": True, "skipped": True, "note": "Motherboard fans unchanged."}
+        if include_board_fans:
+            if self.fans is not None:
+                try:
+                    fsnap = self.fans.snapshot() or {}
+                    if fsnap.get("available"):
+                        fjob = self.fans.request("Regular")
+                        board_receipt = {"ok": True, "skipped": False, "preset": "Regular", "job": fjob,
+                                         "note": "ASUS motherboard fan preset 'Regular' requested."}
+                    else:
+                        board_receipt = {"ok": True, "skipped": True, "note": "Motherboard fan controller unavailable."}
+                except Exception as exc:
+                    board_receipt = {"ok": False, "skipped": False, "error": str(exc)}
+            else:
+                board_receipt = {"ok": True, "skipped": True, "note": "No motherboard fan service wired."}
+
+        ram_info = self.ram_audit()
+        ok = bool(cpu_res.get("ok")) and bool(gpu_receipt.get("ok", True)) and bool(board_receipt.get("ok", True))
+        parts = [
+            cpu_res.get("summary") or "CPU baseline restored.",
+            gpu_receipt.get("note") or gpu_receipt.get("error") or "",
+        ]
+        if include_board_fans:
+            parts.append(board_receipt.get("note") or board_receipt.get("error") or "")
+        return {
+            "ok": ok,
+            "cpu": cpu_res,
+            "ram": ram_info,
+            "gpu": gpu_receipt,
+            "board_fans": board_receipt,
+            "non_tuned_boundaries": list(NON_TUNED_BOUNDARIES),
+            "summary": " ".join(p for p in parts if p),
+        }
 
     def set_autopilot(self, enable: bool) -> dict[str, Any]:
         with self._mode_lock:
@@ -2835,6 +3458,18 @@ class AncillaService:
             res = {"ok": True, "base_state": self._read_base_state(),
                    "summary": "Base-state readback — no changes made."}
             intent = "get_base_state"
+        elif action == "unified_tune":
+            res = self.run_unified_tune(options)
+            intent = "unified_tune"
+        elif action == "cancel_unified_tune":
+            res = self.cancel_unified_tune()
+            intent = "cancel_unified_tune"
+        elif action == "restore_all":
+            inc_fans = options.get("include_board_fans", False)
+            if not isinstance(inc_fans, bool):
+                raise ValueError("include_board_fans must be a boolean")
+            res = self.restore_all(include_board_fans=inc_fans)
+            intent = "restore_all"
         else:
             raise ValueError(f"Unsupported Ancilla action: {action}")
 
@@ -3089,7 +3724,12 @@ class AncillaService:
             self._voice_status = "STARTING"
             script_path = HERE / "ancilla_bin" / "voice_daemon.ps1"
             script_path.parent.mkdir(parents=True, exist_ok=True)
-            script_path.write_text(VOICE_PS_SCRIPT, encoding="utf-8")
+            try:
+                existing_script = script_path.read_text(encoding="utf-8") if script_path.is_file() else None
+            except OSError:
+                existing_script = None
+            if existing_script != VOICE_PS_SCRIPT:
+                script_path.write_text(VOICE_PS_SCRIPT, encoding="utf-8")
 
             extra_apps = self._running_user_app_stems()
             proc = subprocess.Popen(
@@ -3231,6 +3871,8 @@ class AncillaService:
                 "bench_paused": self._bench_paused,
                 "gpu_controller_state": readback["gpu_controller_state"],
                 "readback": readback,
+                "ram_audit": self.ram_audit(),
+                "unified_tune": self.unified_tune_state(),
                 "autopilot": self.autopilot.state(),
             },
             "anomalies": self.flight.anomalies(),

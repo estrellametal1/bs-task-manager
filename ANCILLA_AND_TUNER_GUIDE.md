@@ -1,4 +1,4 @@
-# BS Task Manager 0.13.6 — Ancilla AI & Tuner Quick-Start Guide
+# BS Task Manager 0.13.7 — Ancilla AI & Tuner Quick-Start Guide
 
 **Local Windows x64 monitoring with optional GPU and motherboard controls.**
 BrainSlayer OS · DNAi Task Manager Suite · EMP Software (Estrella Metal Productions)
@@ -101,13 +101,32 @@ Ask **How much memory is free?** for available RAM, or **How much VRAM is free?*
 
 ## Part 2 — Operating the Tuner (`Tuner & Fans` Tab)
 
-Open **Tuner & Fans** to access the **Tuning & overclocking** console. Switch between **Ancilla AI**, **Auto-tune**, **Manual GPU** and **CPU & RAM**. Select the open section again to collapse it. Ancilla provides local policy controls. It uses in-process Win32 APIs (`powrprof` for power plans, `ntdll`/`winmm` for kernel timer resolution on a dedicated thread, and `GetSystemCpuSetInformation` / EcoQoS for hybrid P/E-core steering) with zero PowerShell/powercfg subprocesses and `0 MiB VRAM`.
+Open **Tuner & Fans** to access the **Tuning & overclocking** console. You can run **Full Auto-Tune · Apex (CPU + RAM + GPU)** or **Restore All to Stock** in one click, or switch between **Ancilla AI**, **Auto-tune**, **Manual GPU** and **CPU & RAM**. Select the open section again to collapse it. Ancilla provides local policy controls. It uses in-process Win32 APIs (`powrprof` for power plans, `winmm.timeBeginPeriod(1)` for the `1.0 ms` kernel timer on a dedicated thread, and `GetSystemCpuSetInformation` / EcoQoS for hybrid P/E-core steering) with zero PowerShell/powercfg subprocesses and `0 MiB VRAM`.
 
-Scroll the page or use the section links to jump between **Ancilla** and **Profiles & Automatic Tuner**. After applying a stance, check the **Before → After** receipt to see which changes took effect.
+Scroll the page or use the section links to jump between **Ancilla** and **Profiles & Automatic Tuner**. After applying a stance or unified tune, check the **3-Pillar Status Strip (CPU · RAM · GPU)** and **Before → After** receipt to see which changes took effect.
+
+### Single Consolidated Permissions & Options Bar
+
+All tuning permissions and options sit in one always-visible bar inside **Tuner & Fans** (no hidden sub-drawers):
+
+- **Enable GPU Controller** (`#gpu-enable`, shown directly in the bar whenever the controller can be enabled).
+- **Allow GPU clock, power & fan controls** (`#gpu-risk`).
+- **Allow >450 W Apex GPU power sweep up to 480 W** (`#apex-risk`).
+- **Lock Manual GPU Settings** (`#ancilla-gpu-lock`) — prevents stance changes from altering manual GPU settings.
+- **Run Workload Hygiene (RAM trim + background priority)** (`#ancilla-hygiene`).
+
+### Full Auto-Tune · Apex (CPU + RAM + GPU) & Restore All to Stock
+
+- **Full Auto-Tune · Apex (CPU + RAM + GPU):** Runs a single coordinated sequence without CPU/RAM tuning clobbering the GPU:
+  1. Preflights GPU controller readiness, thermals (`< 65 °C`), VRAM headroom, competing controllers, and idle admission (tolerating harmless WDDM desktop compositor spikes while in `P8`/`P10`/`P12` idle clocks with low board power).
+  2. Applies the **CPU Apex** Windows stance (`Ultimate Performance` / `High Performance`, `1.0 ms` kernel timer, P/E-core steering) and runs a read-only **RAM audit** (plus optional working-set hygiene).
+  3. Prepares the GPU to Stock (`prepare_stock`) and runs the measured **Apex** CUDA sweep.
+  4. Applies the verified winning candidate (`APPLIED_READBACK_VERIFIED`) or retains verified Stock if no consistent speedup is measured.
+- **Restore All to Stock:** Cancels any active sweep, exits Autopilot, restores Windows CPU power plan, releases the `1.0 ms` kernel timer (`timeEndPeriod(1)`), restores steered PIDs, resets GPU power/clocks/fans to Stock with readback verification, and optionally resets compatible ASUS Fan Xpert presets.
 
 ### Base-State Stances
 
-- **Apex · Low-Latency:** Switches to **Ultimate Performance** (falling back to High Performance / Balanced if unavailable on the PC) and tightens kernel timer resolution for gaming, 3D work, or low-latency responsiveness.
+- **Apex · Low-Latency:** Switches to **Ultimate Performance** (falling back to High Performance / Balanced if unavailable on the PC) and sets the Windows kernel timer resolution to **`1.0 ms`** (`winmm.timeBeginPeriod(1)`) for gaming, 3D work, or low-latency responsiveness.
 - **Balanced · Speed Shift:** Standard **Balanced** Windows power plan for everyday mixed workloads.
 - **Cryo · Efficiency:** Switches to **Power Saver** (or Balanced fallback) for cool, quiet light use or idle periods.
 - **Restore Baseline:** One-click revert to the exact Windows power scheme, kernel timer resolution, and per-PID affinity/EcoQoS state captured before your first modification. Timer resolution is also restored automatically when the app exits.
@@ -139,10 +158,10 @@ The worker compares every element of two synthetic matrix products against exact
 
 **Low Latency** is the Windows CPU policy also known as the Apex stance. Autopilot cannot start an overclock. **Lock Manual GPU Settings** protects the GPU from stance changes. CPU ratios, RAM profiles, drive firmware and disk write caching are outside these controls.
 
-### Tuner Options
+### Tuner Options (in the Permissions & Options Bar)
 
 - **GPU Base State** shows the controller state. Keep **Lock Manual GPU Settings** checked to isolate manual adjustments. An accepted manual change re-engages the lock. Unlocking only permits linked presets after the controller is enabled.
-- **Run Workload Hygiene with stance** *(unchecked by default)*: Optionally trims background working-set RAM and lowers background process priority classes alongside a stance change (tracked separately from base-state tuning).
+- **Run Workload Hygiene (RAM trim + background priority)** *(unchecked by default)*: Optionally trims background working-set RAM and lowers background process priority classes alongside a stance or unified tune (tracked separately from base-state tuning).
 
 ### AI Autopilot (Opt-In Toggle, Off by Default)
 
@@ -158,9 +177,10 @@ Autopilot uses workload signals to choose a Windows stance. When explicitly unlo
 
 Toggling **`0-FX BENCH`** strips heavy UI effects/animations, pauses AI Autopilot, stops microphone capture, and unloads the local neural worker so monitoring adds near-zero overhead during benchmarks or gaming.
 
-### Non-Tuned Safety Boundaries
+### Windows-Tunable vs. BIOS/UEFI Safety Boundaries
 
-BS Task Manager never modifies Vcore / voltages, BIOS multipliers, DDR5 timings, > 100% factory TDP limits, or unattended synthetic stress sweeps.
+- **Windows-tunable (what BS Task Manager 0.13.7 controls):** Windows power plan (`Ultimate Performance` / `Balanced` / `Power Saver`), `1.0 ms` kernel timer (`winmm.timeBeginPeriod(1)`), hybrid P/E-core affinity and EcoQoS steering, background working-set RAM trim, NVML GPU power limit / clock offsets / fan targets (within driver & verified safety bounds), and compatible ASUS Fan Xpert presets.
+- **BIOS/UEFI & firmware boundaries (never modified):** BS Task Manager never modifies Vcore / GPU / DRAM voltages, CPU ratios/multipliers, BCLK, DDR5 timings, XMP/EXPO profiles, > 100% factory TDP limits outside explicit Apex consent, or unattended synthetic stress sweeps. Memory frequency and XMP/EXPO changes require motherboard BIOS/UEFI setup.
 
 ---
 

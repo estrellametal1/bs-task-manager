@@ -104,13 +104,18 @@ def _loopback_base(base_url: str) -> str:
     parsed = urllib.parse.urlparse(base_url)
     if parsed.scheme not in ("http", "https"):
         raise ValueError("base_url must be an http(s) URL")
+    if parsed.username is not None or parsed.password is not None or "@" in parsed.netloc:
+        raise ValueError("base_url must not include userinfo")
     host = (parsed.hostname or "").lower()
     if host not in LOOPBACK_HOSTS:
         raise ValueError(
             f"refusing non-loopback host {host!r}: this plugin only talks to a "
             "local BS Task Manager instance"
         )
-    return base_url.rstrip("/")
+    if parsed.path not in ("", "/") or parsed.params or parsed.query or parsed.fragment or "?" in base_url or "#" in base_url:
+        raise ValueError("base_url must not include a path, query, or fragment")
+    _ = parsed.port
+    return f"{parsed.scheme}://{parsed.netloc}"
 
 
 def _get(base_url: str, path: str):

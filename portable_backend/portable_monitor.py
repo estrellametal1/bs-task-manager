@@ -31,8 +31,8 @@ from ai_history import History
 from system_metrics import SystemMetrics, read_ai_activity
 
 APPLICATION_ID = "DEUS_TASK_MANAGER_PORTABLE"
-BUILD_ID = "DEUS_TM_0136_20261221"
-VERSION = "0.13.6"
+BUILD_ID = "DEUS_TM_0137_20261228"
+VERSION = "0.13.7"
 HERE = Path(__file__).resolve().parent
 ASSETS = {"index.html": "text/html; charset=utf-8",
           "suite.js": "text/javascript; charset=utf-8",
@@ -76,7 +76,21 @@ def default_data_dir():
     return home / "data"
 
 
-def build_ancilla(gpu, fans):
+class _RuntimeObserver:
+    """Read-only telemetry adapter for Ancilla FlightRecorder, Autopilot & diagnostics."""
+
+    def __init__(self, telemetry, system):
+        self._telemetry = telemetry
+        self._system = system
+
+    def snapshot(self):
+        return {
+            "hardware": self._telemetry.snapshot(),
+            "system": self._system.snapshot(),
+        }
+
+
+def build_ancilla(gpu, fans, observer=None):
     """Graceful Ancilla v2 wiring: never raises, never claims unavailable assets."""
     try:
         import ancilla_service
@@ -89,7 +103,8 @@ def build_ancilla(gpu, fans):
         if exe is None or model is None:
             return None, {"available": False,
                           "reason": "Ancilla engine or model asset is not bundled."}
-        service = ancilla_service.AncillaService(gpu=gpu, fans=fans, exe_path=exe, model_path=model)
+        service = ancilla_service.AncillaService(observer=observer, gpu=gpu, fans=fans,
+                                                 exe_path=exe, model_path=model)
         return service, None
     except Exception as error:  # pragma: no cover - defensive by design
         return None, {"available": False, "reason": f"Ancilla service unavailable: {type(error).__name__}"}
@@ -114,7 +129,8 @@ class Runtime:
         self.startup = StartupApps()
         self.ai_history = History()
         self.fans = board_fans(self.data_dir)
-        self.ancilla, self.ancilla_note = build_ancilla(self.gpu, self.fans)
+        self.observer = _RuntimeObserver(self.telemetry, self.system)
+        self.ancilla, self.ancilla_note = build_ancilla(self.gpu, self.fans, observer=self.observer)
 
     def start(self):
         self.telemetry.start()
@@ -475,7 +491,9 @@ def handler_for(runtime, port):
                                     raise ValueError("Invalid pid")
                                 pid = int(pid)
                             options = {k: value[k] for k in ("stance", "respect_manual_gpu", "include_hygiene",
-                                                             "enable", "enabled", "target", "name") if k in value}
+                                                             "enable", "enabled", "target", "name",
+                                                             "profile", "acknowledge_risk", "acknowledge_upper_power",
+                                                             "auto_apply", "include_board_fans") if k in value}
                             self._reply(200, ancilla.execute_direct_action(action, pid, options))
                         else:
                             raise ValueError("Provide 'text' or 'action'")

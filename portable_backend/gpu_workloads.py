@@ -9,6 +9,7 @@ WORKLOADS = {"Gaming": "fp32", FP64: "fp64", AI: "ai_fp16"}
 OWNER_WORKLOADS = {**WORKLOADS, APEX: "ai_fp16"}
 APEX_OFFSETS = (0, 15, 30, 45)
 AI_CAPS = (100, 95, 90, 85)
+IDLE_PSTATES = frozenset({"P8", "P10", "P12"})
 PHASES = ("prefill_seconds_median", "decode_seconds_median",
           "prefill_seconds_p90", "decode_seconds_p90")
 REPEATS = 3
@@ -30,18 +31,58 @@ def ai_limits(power):
     return caps
 
 
+def _positive(v):
+    return type(v) in (float, int) and math.isfinite(v) and v > 0
+
+
+def _valid_utilization(sample):
+    if not isinstance(sample, dict):
+        return None
+    util = sample.get("utilization_percent")
+    if isinstance(util, bool) or not isinstance(util, (int, float)) or not math.isfinite(util) or not 0 <= util <= 100:
+        return None
+    return util
+
+
+def _power_w_ok(sample, cap=None):
+    if "power_w" not in sample or sample["power_w"] is None:
+        return True
+    p = sample["power_w"]
+    if isinstance(p, bool) or not isinstance(p, (int, float)) or not math.isfinite(p) or p <= 0:
+        return False
+    if cap is not None and p > cap:
+        return False
+    return True
+
+
+def is_idle_utilization(sample):
+    """Fail-closed idle check; permits WDDM desktop compositor spikes in P8/P10/P12 at low board power."""
+    util = _valid_utilization(sample)
+    if util is None:
+        return False
+    pstate = sample.get("pstate")
+    if pstate in IDLE_PSTATES:
+        power_obj = sample.get("power")
+        raw_default = power_obj.get("default_w") if isinstance(power_obj, dict) else None
+        default_w = float(raw_default) if _positive(raw_default) else 450.0
+        if not _power_w_ok(sample, cap=max(90.0, 0.25 * default_w)):
+            return False
+        return 0 <= util <= 60
+    if not _power_w_ok(sample):
+        return False
+    return 0 <= util <= 10
+
+
 def idle_for_sweep(sample):
     """A resident model can own most VRAM even while GPU utilization is zero."""
     total, used = sample.get("vram_total_bytes"), sample.get("vram_used_bytes")
-    if not (isinstance(total, (int, float)) and isinstance(used, (int, float))
-            and 0 <= used < total and total - used >= 2 * 1024**3 and used < total * .8):
+    if (isinstance(total, bool) or isinstance(used, bool)
+            or not isinstance(total, (int, float)) or not isinstance(used, (int, float))
+            or not math.isfinite(total) or not math.isfinite(used)
+            or not (0 <= used < total and total - used >= 2 * 1024**3 and used < total * .8)):
         raise ValueError("Close GPU workloads and release model memory before AI tuning")
-    if not 0 <= sample.get("utilization_percent", 101) <= 10:
+    if not is_idle_utilization(sample):
         raise ValueError("AI tuning needs an idle GPU")
-
-
-def _positive(v):
-    return type(v) in (float, int) and math.isfinite(v) and v > 0
 
 
 def apex_limits(power):

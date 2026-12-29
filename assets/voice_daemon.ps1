@@ -20,6 +20,7 @@ $coreCommands = @(
   "kill frozen apps", "kill all frozen applications", "close stuck programs", "terminate unresponsive windows",
   "kill not responding apps", "fix frozen apps", "end frozen tasks",
   "check for frozen apps", "scan for stuck windows", "are any apps frozen", "list hung applications",
+  "how much memory is free", "how much ram is available", "how much vram is free", "show memory usage",
   "clean memory", "free up ram", "clean background ram", "trim working sets", "optimize memory", "reclaim ram",
   "restart explorer", "restart windows explorer", "fix frozen taskbar", "reset taskbar",
   "diagnose pc", "status report", "whats slowing down my pc", "what is eating my ram", "what is using my gpu",
@@ -40,7 +41,14 @@ $coreCommands = @(
   "collapse sidebar", "expand sidebar", "toggle navigation rail", "toggle 3d rig",
   "enable zero overhead mode", "turn off bench mode",
   "set fans to turbo", "fans full blast", "set motherboard fans regular",
-  "export sensors to csv", "alert me if cpu temp hits 85", "set alert gpu above 80"
+  "export sensors to csv", "alert me if cpu temp hits 85", "set alert gpu above 80",
+  "set stance to apex", "max performance base state", "low latency gaming stance", "balanced base state",
+  "cryo efficiency stance", "cool and quiet stance", "performance stance", "efficiency stance", "apex stance",
+  "restore baseline", "restore stock base state", "revert tuning", "undo base state changes",
+  "enable autopilot", "turn on auto tuner", "disable autopilot", "stop auto tuning", "autopilot on", "autopilot off",
+  "why did my pc just stutter", "what caused that lag spike", "flight recorder report", "what just hitched", "explain the last stutter",
+  "check for memory leaks", "scan for leaks and livelocks", "any runaway threads", "anomaly report", "leak scan", "livelock scan",
+  "xray process", "inspect process", "what process is this", "is it safe to kill", "process details", "what is basalt"
 )
 
 $appList = @("notepad", "chrome", "msedge", "edge", "discord", "steam", "spotify", "vlc", "blender", "code", "firefox", "calculator", "paint", "obs", "slack", "teams", "terminal", "python")
@@ -60,13 +68,21 @@ foreach ($app in $appList) {
   $dynCommands.Add("throttle $app")
   $dynCommands.Add("boost $app priority")
   $dynCommands.Add("filter processes by $app")
+  $dynCommands.Add("xray $app")
+  $dynCommands.Add("what is $app")
+  $dynCommands.Add("is $app safe to kill")
+  $dynCommands.Add("inspect $app")
 }
 
 $cmdChoices = New-Object System.Speech.Recognition.Choices
 $cmdChoices.Add($dynCommands.ToArray())
 
 $wakes = New-Object System.Speech.Recognition.Choices
-$wakes.Add(@("ancilla", "hey ancilla", "deus", "hey deus", "brain slayer"))
+$wakes.Add(@(
+  "ancilla", "hey ancilla", "deus", "hey deus",
+  "brain slayer", "hey brain slayer", "brain slayer task manager",
+  "bs", "hey bs", "bs task manager"
+))
 
 # Always load Wake + Command grammar
 $gbWake = New-Object System.Speech.Recognition.GrammarBuilder

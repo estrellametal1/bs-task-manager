@@ -8,6 +8,7 @@ import sys
 import ctypes
 import hashlib
 import json
+import math
 import os
 import re
 from pathlib import Path
@@ -17,7 +18,7 @@ import time
 import psutil
 from gpu_backend import NvidiaGPU
 from gpu_workloads import (AI, APEX, APEX_OFFSETS, REPEATS, OWNER_WORKLOADS, canonical_profile,
-                           ai_limits, idle_for_sweep, select_ai_candidate, select_apex_candidate)
+                           ai_limits, idle_for_sweep, is_idle_utilization, select_ai_candidate, select_apex_candidate)
 from gpu_policy import (current_settings, apex_authority, apply_transaction, matches, settings_for_preset,
                         validate_settings, with_cooling, write_settings)
 
@@ -83,29 +84,78 @@ def restore_stock(gpu, stock, *, apex=False):
 def wait_between_trials(gpu, previous, guard):
     """Require successive quiet samples between trials as load and clocks fall."""
     quiet = 0
-    for _ in range(20):
+    for _ in range(40):
         time.sleep(.15)
         guard()
         sample = gpu.probe()
         if not matches(previous, sample):
             raise RuntimeError("GPU settings changed between Apex trials")
-        if not 0 < sample["temperature_c"] < 75:
+        temp = sample.get("temperature_c")
+        if isinstance(temp, bool) or not isinstance(temp, (int, float)) or not math.isfinite(temp) or not 0 < temp < 75:
             raise RuntimeError("AI thermal stop before next trial")
         load = sample.get("utilization_percent")
-        if type(load) not in (int,float) or not 0 <= load <= 100:
+        if isinstance(load, bool) or not isinstance(load, (int, float)) or not math.isfinite(load) or not 0 <= load <= 100:
             raise ValueError("Invalid utilization while checking for idle")
-        total, used = sample["vram_total_bytes"], sample["vram_used_bytes"]
-        if not 0 <= used < total*.8 or total-used < 2*1024**3:
-            raise RuntimeError("GPU memory pressure resumed between trials")
-        if load > 10:
+        if "power_w" in sample and sample["power_w"] is not None:
+            pw = sample["power_w"]
+            if isinstance(pw, bool) or not isinstance(pw, (int, float)) or not math.isfinite(pw) or pw <= 0:
+                raise ValueError("Invalid power reading while checking for idle")
+        has_vram = "vram_total_bytes" in sample and "vram_used_bytes" in sample
+        if has_vram:
+            total, used = sample["vram_total_bytes"], sample["vram_used_bytes"]
+            if (isinstance(total, bool) or isinstance(used, bool)
+                    or not isinstance(total, (int, float)) or not isinstance(used, (int, float))
+                    or not math.isfinite(total) or not math.isfinite(used)
+                    or not 0 <= used < total * .8 or total - used < 2 * 1024**3):
+                raise RuntimeError("GPU memory pressure resumed between trials")
+        if not is_idle_utilization(sample):
             quiet = 0
             continue
-        idle_for_sweep(sample)
+        if has_vram:
+            idle_for_sweep(sample)
         quiet += 1
         if quiet == 2:
             guard()
             return
     raise RuntimeError("No two consecutive idle GPU samples between Apex trials")
+
+
+def _check_admission_vram(sample):
+    total, used = sample.get("vram_total_bytes"), sample.get("vram_used_bytes")
+    if (isinstance(total, bool) or isinstance(used, bool)
+            or not isinstance(total, (int, float)) or not isinstance(used, (int, float))
+            or not math.isfinite(total) or not math.isfinite(used)
+            or not (0 <= used < total and total - used >= 2 * 1024**3 and used < total * .8)):
+        raise ValueError("Close GPU workloads and release model memory before AI tuning")
+
+
+def _valid_admission_metrics(sample):
+    temp = sample.get("temperature_c")
+    if isinstance(temp, bool) or not isinstance(temp, (int, float)) or not math.isfinite(temp) or not 0 < temp < 65:
+        return False
+    util = sample.get("utilization_percent")
+    if isinstance(util, bool) or not isinstance(util, (int, float)) or not math.isfinite(util) or not 0 <= util <= 100:
+        return False
+    if "power_w" in sample and sample["power_w"] is not None:
+        pw = sample["power_w"]
+        if isinstance(pw, bool) or not isinstance(pw, (int, float)) or not math.isfinite(pw) or pw <= 0:
+            return False
+    return True
+
+
+def _settle_eligible(sample):
+    if not sample.get("pstate"):
+        return False
+    power_obj = sample.get("power")
+    raw_default = power_obj.get("default_w") if isinstance(power_obj, dict) else None
+    default_w = float(raw_default) if (not isinstance(raw_default, bool) and isinstance(raw_default, (int, float)) and math.isfinite(raw_default) and raw_default > 0) else 450.0
+    pw = sample.get("power_w")
+    if pw is not None:
+        if isinstance(pw, bool) or not isinstance(pw, (int, float)) or not math.isfinite(pw) or pw <= 0:
+            return False
+        if pw > max(95.0, 0.25 * default_w):
+            return False
+    return True
 
 
 def tune(gpu, spec, directory, job, publish, *, go_cooling=False):
@@ -120,10 +170,29 @@ def tune(gpu, spec, directory, job, publish, *, go_cooling=False):
     stock_cooling = with_cooling(stock, go_cooling)
     if not matches(stock_cooling, before):
         raise ValueError("Restore Stock and reconcile readback before tuning")
-    if before["utilization_percent"] > 10 or not 0 < before["temperature_c"] < 65:
-        raise ValueError("Tuner requires an idle GPU below 65 C at admission")
     if competing_controller():
         raise ValueError("Close other GPU tuning controllers first")
+    if not _valid_admission_metrics(before):
+        raise ValueError("Tuner requires an idle GPU below 65 C at admission")
+    if ai or "vram_used_bytes" in before:
+        _check_admission_vram(before)
+    if not is_idle_utilization(before):
+        if _settle_eligible(before):
+            for _ in range(8):
+                time.sleep(.25)
+                if competing_controller():
+                    raise ValueError("Close other GPU tuning controllers first")
+                before = gpu.probe()
+                if not matches(stock_cooling, before):
+                    raise ValueError("Restore Stock and reconcile readback before tuning")
+                if not _valid_admission_metrics(before):
+                    raise ValueError("Tuner requires an idle GPU below 65 C at admission")
+                if ai or "vram_used_bytes" in before:
+                    _check_admission_vram(before)
+                if is_idle_utilization(before):
+                    break
+        if not is_idle_utilization(before):
+            raise ValueError("Tuner requires an idle GPU below 65 C at admission")
     if ai or "vram_used_bytes" in before:
         idle_for_sweep(before)
     if ai:
@@ -154,20 +223,26 @@ def tune(gpu, spec, directory, job, publish, *, go_cooling=False):
             settings = {**stock_cooling, "core_offset_mhz": offset}
             if apex:
                 settings.update(fan_mode="manual", fan_percent=100)
+            if trials:
+                if ai:
+                    if apex:
+                        wait_between_trials(gpu, previous, guard)
+                    else:
+                        time.sleep(1.25)
+                        guard()
+                        wait_between_trials(gpu, previous, guard)
+                else:
+                    wait_between_trials(gpu, previous, guard)
+            elif ai:
+                guard()
+                check = gpu.probe()
+                idle_for_sweep(check)
+                if apex and not matches(previous, check):
+                    raise RuntimeError("GPU settings changed between Apex trials")
+                if not 0 < check["temperature_c"] < 75:
+                    raise RuntimeError("AI thermal stop before next trial")
             if ai:
                 settings["power_limit_w"] = caps[candidate]
-                if trials and apex:
-                    wait_between_trials(gpu, previous, guard)
-                else:
-                    if trials:
-                        time.sleep(1.25)
-                    guard()
-                    check = gpu.probe()
-                    idle_for_sweep(check)
-                    if apex and not matches(previous, check):
-                        raise RuntimeError("GPU settings changed between Apex trials")
-                    if not 0 < check["temperature_c"] < 75:
-                        raise RuntimeError("AI thermal stop before next trial")
             if ai or repeat == 0:
                 changed = True
                 applied = apply_transaction(gpu, settings, apex_w=candidate if apex else None)
@@ -471,19 +546,24 @@ def serve_controller(gpu, spec, directory, publish):
                     try:
                         if job.get("token") != spec["token"] or abs(time.time()-job.get("at", 0)) > 20:
                             raise ValueError("Stale or unauthorized controller command")
-                        if set(job)-{"id", "token", "at", "action", "settings", "profile", "acknowledge_risk", "acknowledge_upper_power"}:
+                        if set(job)-{"id", "token", "at", "action", "settings", "profile", "acknowledge_risk", "acknowledge_upper_power", "prepare_stock"}:
                             raise ValueError("Unsupported command fields")
+                        prepare_stock = job.get("prepare_stock", False)
+                        if not isinstance(prepare_stock, bool):
+                            raise ValueError("prepare_stock must be a boolean")
                         if job.get("acknowledge_risk") is not True:
                             raise ValueError("Explicit risk acknowledgment required")
                         if competing_controller():
                             raise ValueError("Another GPU controller is running; no competing writes")
                         action = job.get("action")
+                        if "prepare_stock" in job and action != "tune":
+                            raise ValueError("prepare_stock is only valid with action='tune'")
                         if needs_recovery and action != "reset":
                             raise RecoveryRequired("Uncertain prior settings; only explicit stock reset admitted")
                         if action not in {"fan_max","fan_auto","reset","preset","apply","tune","fan_curve"}:
                             raise ValueError("Unknown controller action")
                         atomic(directory/f"BEFORE_{last_id}.json", {"action": action, "sample": sample})
-                        if curve is not None and action not in {"fan_auto", "fan_max", "reset", "fan_curve"}:
+                        if curve is not None and action not in {"fan_auto", "fan_max", "reset", "fan_curve"} and not (action == "tune" and prepare_stock):
                             raise ValueError("Return GPU fans to Auto before changing clocks or starting a test")
                         if action=="fan_curve":
                             if set(job)!={"id","token","at","action","settings","acknowledge_risk"}:
@@ -533,6 +613,26 @@ def serve_controller(gpu, spec, directory, publish):
                         elif action == "apply":
                             settings = job.get("settings")
                         elif action == "tune":
+                            if prepare_stock:
+                                target_go = False if curve is not None else go
+                                target_stock = with_cooling(settings_for_preset("Stock", sample), target_go)
+                                if not matches(target_stock, sample):
+                                    publish({"state": "PREPARED", "id": job["id"], "requested": target_stock, "before": sample})
+                                    prep = apply_transaction(gpu, target_stock)
+                                    if prep["state"] != "APPLIED_READBACK_VERIFIED":
+                                        if prep.get("rollback", {}).get("state") != "ROLLED_BACK":
+                                            needs_recovery = True
+                                            raise RecoveryRequired("Failed to prepare Stock before tuning: " + prep.get("error", "readback mismatch"))
+                                        raise RuntimeError("Failed to prepare Stock before tuning: " + prep.get("error", "readback mismatch"))
+                                if curve is not None:
+                                    curve = target = None
+                                    fan_count = 0
+                                    go = touched_fans = False
+                                    manual_deadline = None
+                                original = owned = upper_stock = None
+                                touched_fans = go
+                                if not go:
+                                    manual_deadline = None
                             publish({"state": "TUNING", "id": job["id"]})
                             result = tune(gpu, spec, directory, job, publish, go_cooling=go)
                             publish(result)

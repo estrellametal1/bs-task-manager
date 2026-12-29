@@ -14,7 +14,8 @@ def run():
         page.set_default_timeout(5000)
         errors, commands = [], []
         page.on("pageerror", lambda e: errors.append(str(e)))
-        base = dict(normal_mode=False, respect_manual_gpu=True, gpu_controller_state="NOT_ENABLED", autopilot={"enabled": False})
+        base = dict(normal_mode=False, respect_manual_gpu=True, gpu_controller_state="NOT_ENABLED", autopilot={"enabled": False},
+                    ram_audit={"used_gib": 24.0, "total_gib": 96.0, "dimms": [{"configured_speed_raw": 5600, "rated_speed_raw": 5600, "speed_unit": "MT/s"}], "xmp_note": "4 DIMM(s) at 5600 MT/s"})
 
         gpu = dict(request_token="fixture", apex_available=True, apex_limits_w=[450, 460, 470, 480],
                    controller={"state": "NOT_ENABLED"}, competing_controllers=[], sample={
@@ -84,6 +85,16 @@ def run():
                     base["stance"] = data["stance"]
                 elif data["action"] == "toggle_autopilot":
                     base["autopilot"]["enabled"] = data["enable"]
+                elif data["action"] == "unified_tune":
+                    base["unified_tune"] = {"active": True, "phase": "gpu_sweep", "profile": data.get("profile", "Apex"), "job_id": "u1"}
+                    return route.fulfill(json={"ok": True, "result": {"ok": True, "summary": "Unified Apex Auto-Tune started"}, **base})
+                elif data["action"] == "cancel_unified_tune":
+                    base["unified_tune"] = {"active": False, "phase": "cancelled"}
+                    return route.fulfill(json={"ok": True, "result": {"ok": True, "summary": "Unified tune cancelled"}, **base})
+                elif data["action"] == "restore_all":
+                    base.update(normal_mode=True, stance=None, include_hygiene=False, autopilot={"enabled": False},
+                                unified_tune={"active": False, "phase": "IDLE", "error": None, "applied": False, "candidate": None})
+                    return route.fulfill(json={"ok": True, "result": {"ok": True, "summary": "All restored to Stock"}, **base})
                 return route.fulfill(json={"ok": True, **base})
             if req.method != "GET":
                 commands.append({"unexpected": name})
@@ -192,6 +203,14 @@ def run():
         assert page.locator("#startup-list .startup-entry").count()==2
         page.locator("#tab-tuning").click()
         page.locator("#tune-ancilla").wait_for()
+        # Consolidated visible permissions bar & 3-pillar strip & unified actions (no hidden drawers)
+        assert page.locator("#ai-options-more").count() == 0
+        for sel in ("#gpu-risk", "#apex-risk", "#ancilla-gpu-lock", "#ancilla-hygiene", "#gpu-enable",
+                    "#bs-three-pillars", "#unified-tune-apex", "#restore-all-stock"):
+            assert page.locator(sel).is_visible(), f"Expected {sel} to be immediately visible"
+        assert page.locator("#gpu-enable").is_enabled()
+        page.wait_for_function("document.querySelector('#pillar-ram-usage').textContent.includes('5600 MT/s')")
+        assert "24.0 / 96.0 GiB" in page.locator("#pillar-ram-usage").inner_text()
         assert page.locator("#gpu-manual").is_hidden()
         page.locator("#tune-hand").click()
         page.locator("#gpu-manual").wait_for()
@@ -207,7 +226,6 @@ def run():
         assert "FP64" in page.locator("#tune-description").inner_text()
         assert not commands
         page.locator("#tune-ancilla").click()
-        page.locator("#ai-options-more summary").click()
         lock = page.locator("#ancilla-gpu-lock")
         lock.uncheck()
         page.wait_for_function("document.querySelector('#ancilla-ro-gpu').textContent.includes('Unlocked')")
@@ -338,12 +356,37 @@ def run():
         assert len(commands)==start+1 and commands[-1]["action"]=="fan_max"
         base["gpu_controller_state"]="READY"
         page.evaluate("()=>gpuRefresh()")
+        assert page.locator("#gpu-enable").is_hidden()
         assert page.locator("#gpu-risk").is_visible()
+        assert page.locator("#apex-risk").is_visible()
         before = len(commands)
         page.locator("#gpu-risk").check()
         assert page.locator("#gpu-tune").is_disabled()
         page.locator("#apex-risk").check()
         assert page.locator("#gpu-tune").is_enabled()
+        # P8 compositor-spike rule: P8 + low power + <= 60% util does NOT block Start Tune
+        gpu["sample"].update(pstate="P8", power_w=44.0, utilization_percent=38)
+        page.evaluate("()=>gpuRefresh()")
+        page.wait_for_function("document.querySelector('#tune-checks').textContent.includes('Idle P8')")
+        assert page.locator("#gpu-tune").is_enabled()
+        assert page.locator("#unified-tune-apex").is_enabled()
+        # P8 with high power_w > 112.5 blocks Start Tune
+        gpu["sample"].update(pstate="P8", power_w=120.0, utilization_percent=20)
+        page.evaluate("()=>gpuRefresh()")
+        assert page.locator("#gpu-tune").is_disabled()
+        assert "board power" in page.locator("#tune-checks").inner_text()
+        # > 60% in P8 still blocks
+        gpu["sample"].update(pstate="P8", power_w=44.0, utilization_percent=75)
+        page.evaluate("()=>gpuRefresh()")
+        assert page.locator("#gpu-tune").is_disabled()
+        # Absent pstate + > 10% util still blocks
+        gpu["sample"].pop("pstate", None)
+        gpu["sample"].pop("power_w", None)
+        gpu["sample"]["utilization_percent"] = 25
+        page.evaluate("()=>gpuRefresh()")
+        assert page.locator("#gpu-tune").is_disabled()
+        gpu["sample"]["utilization_percent"] = 0
+        page.evaluate("()=>gpuRefresh()")
         page.locator("#mode-gaming").click()
         assert workload.input_value() == "Gaming"
         page.locator("#mode-apex").click()
@@ -356,12 +399,46 @@ def run():
         page.locator("#gpu-tune").click()
         page.wait_for_timeout(250)
         assert commands[-1] == dict(action="tune",profile="Apex",acknowledge_risk=True,acknowledge_upper_power=True)
+        # Non-Stock state attaches prepare_stock: True
+        gpu["sample"]["core_offset"]["current"] = 30
+        page.evaluate("()=>gpuRefresh()")
+        assert page.locator("#gpu-tune").is_enabled()
+        page.once("dialog", lambda d: d.accept())
+        page.locator("#gpu-tune").click()
+        page.wait_for_timeout(250)
+        assert commands[-1] == dict(action="tune",profile="Apex",acknowledge_risk=True,acknowledge_upper_power=True,prepare_stock=True)
+        gpu["sample"]["core_offset"]["current"] = 0
+        page.evaluate("()=>gpuRefresh()")
+        # Unified Full Auto-Tune Apex & Restore All to Stock
+        page.locator("#ancilla-hygiene").check()
+        page.locator("#unified-tune-apex").click()
+        page.wait_for_function("document.querySelector('#unified-tune-cancel').hidden === false")
+        assert commands[-1] == dict(action="unified_tune", profile="Apex", acknowledge_risk=True, acknowledge_upper_power=True, include_hygiene=True, auto_apply=True)
+        page.locator("#unified-tune-cancel").click()
+        page.wait_for_function("document.querySelector('#unified-tune-cancel').hidden === true")
+        assert commands[-1] == dict(action="cancel_unified_tune")
+        page.locator("#restore-all-stock").click()
+        page.wait_for_function("document.getElementById('mode-state').textContent.includes('Normal')")
+        assert commands[-1] == dict(action="restore_all", include_board_fans=True)
+        assert "All restored to Stock" in page.locator("#unified-tune-status").inner_text()
+        assert not page.locator("#ancilla-hygiene").is_checked()
+        page.select_option("#cool-scope", "gpu")
+        page.locator("#restore-all-stock").click()
+        page.wait_for_timeout(150)
+        assert commands[-1] == dict(action="restore_all", include_board_fans=False)
         page.once("dialog", lambda d: d.accept())
         page.locator("#mode-normal").click()
         page.wait_for_function("document.getElementById('mode-state').textContent.includes('Normal')")
         assert commands[-1] == {"action": "set_normal_mode"}
         page.locator("#mode-hardware summary").click()
         assert page.evaluate("()=>{const e=document.getElementById('tuning-page');return e.scrollWidth<=e.clientWidth+1}")
+        # Topbar vital-chip[data-jump] clicks work cleanly before & after latest is populated
+        page.set_viewport_size(dict(width=1440, height=900))
+        page.locator(".vital-chip[data-jump='gpu']").click()
+        page.evaluate("latest = {hardware:{}, system:{}}")
+        for target, page_id in [("gpu", "gpu-page"), ("memory", "memory-page"), ("cooling", "cooling-page"), ("performance", "performance-page")]:
+            page.locator(f".vital-chip[data-jump='{target}']").click()
+            assert page.locator(f"#{page_id}").is_visible(), f"Expected #{page_id} visible after vital-chip click"
         assert not errors, errors
         browser.close()
         print("Offline UI checks passed")

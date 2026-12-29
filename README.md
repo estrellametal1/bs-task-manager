@@ -3,7 +3,7 @@
 **A zero-install, zero-cloud Windows hardware dashboard with a soul.**
 BrainSlayer OS · DNAi Task Manager Suite · EMP Software (Estrella Metal Productions)
 
-**[Download BS Task Manager 0.13.6 for Windows x64](https://github.com/estrellametal1/bs-task-manager/releases/tag/v0.13.6)** · [Changes and qualification](CHANGELOG.md)
+**[Download BS Task Manager 0.13.7 for Windows x64](https://github.com/estrellametal1/bs-task-manager/releases/tag/v0.13.7)** · [Changes and qualification](CHANGELOG.md)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-ff5533)]()
 
 [![License](https://img.shields.io/badge/license-MIT-a9b5c5)](LICENSE)
@@ -59,7 +59,7 @@ normally and approve only the controller you intend to use.
 For complete commands, voice modes, Process X-Ray details, and Tuner stances, see **[ANCILLA_AND_TUNER_GUIDE.md](ANCILLA_AND_TUNER_GUIDE.md)**.
 
 - **Ancilla Command Deck (`Ctrl+K` / `⚡ ANCILLA`) & Voice (`🎙️ VOICE`):** Runs 100% on-CPU (`0 MiB VRAM`) in **Direct** (no wake word) or **Wake word (`"Ancilla"`)** mode. Supports tactical one-click chips (*Kill Frozen Apps*, *Trim Background RAM*, *PC Sitrep*, *Restart Explorer*, *Why Did It Stutter?*, *Leak & Livelock Scan*), **Process X-Ray**, theme/lighting commands, thermal alerts, and safety guards (`BLOCKED_NEGATION`, `BLOCKED_PROTECTED_PROCESS`).
-- **Tuner & Fans** provides Windows stances, a manual GPU lock, firmware fan control, measured CUDA profiles and a saved CPU and memory comparison. Select the device before enabling its controller. Review the driver limits, current values and competing applications. No overclock is applied on startup.
+- **Tuner & Fans** provides unified **Full Auto-Tune · Apex (CPU + RAM + GPU)**, one-click **Restore All to Stock**, a single consolidated **Permissions & Options** bar (including 1-click GPU controller enable), a live 3-pillar **CPU / RAM / GPU** status strip, manual GPU limits, firmware fan control, measured CUDA profiles, and a saved CPU and memory comparison. P8 desktop idle admission tolerates transient Windows DWM/WebView2 compositor spikes at idle P8 clocks without relaxing active-load, VRAM, or thermal guards. Windows-tunable controls cover power plans, the `1.0 ms` kernel timer (`winmm.timeBeginPeriod(1)`), P/E-core steering, RAM working-set trim, and NVML GPU limits; BIOS/UEFI settings (XMP/EXPO, DRAM timings, BCLK, and CPU/RAM voltages) require motherboard firmware. No overclock is applied on startup.
 
 ![Tuner showing GPU cooling controls with simulated data](docs/images/ancilla-cooling.png)
 
@@ -121,7 +121,7 @@ Omit the NSIS option for the portable ZIP alone. The package manifest lists each
 python -m unittest discover -s tests -p "test_*.py"
 python tests/ui_smoke.py  # requires Playwright and Microsoft Edge
 python tests/splash_smoke.py  # boot-intro animation, replay, skip and reduced-motion checks
-python tools/verify_controls.py release-out  # trusted local dual-format build
+python tools/verify_controls.py release-out  # verifies ZIP and optional NSIS installer
 ```
 
 ## Windows SmartScreen note

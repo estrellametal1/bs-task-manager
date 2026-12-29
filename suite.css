@@ -1786,9 +1786,35 @@ footer{white-space:normal;max-height:3.9em;overflow:auto;text-overflow:clip;over
 #tuning-page .bs-console .ancilla-profile-row button{padding:6px 3px}
 #tuning-page .bs-console .ancilla-readout-strip{margin:4px 0}
 #tuning-page .bs-console #gpu-controller-state{color:var(--muted);font-size:11px;padding:3px 0}
-#tuning-page .bs-console #gpu-enable:disabled{display:none}
+#tuning-page .bs-console #gpu-enable[hidden]{display:none!important}
 #tuning-page .bs-console .bs-shared:empty{display:none}
 #tuning-page .bs-console .bs-shared button{font-size:12px;padding:5px 8px}
+.bs-three-pillars{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:2px 0}
+.bs-pillar{padding:8px 10px;border-radius:5px;background:var(--panel-well);border:1px solid var(--line);display:flex;flex-direction:column;gap:3px;min-width:0}
+.bs-pillar[data-pillar="cpu"]{border-top:2px solid var(--c-cpu)}
+.bs-pillar[data-pillar="ram"]{border-top:2px solid var(--c-ram)}
+.bs-pillar[data-pillar="gpu"]{border-top:2px solid var(--c-gpu)}
+.bs-pillar-head{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.bs-pillar-head strong{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--text)}
+.bs-pillar-head .badge{font-size:9.5px;padding:2px 6px}
+.bs-pillar-main{font-size:12.5px;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.bs-pillar-sub{font-size:11px;line-height:1.3;overflow-wrap:anywhere}
+.bs-permissions-bar{padding:9px 11px;border-radius:5px;background:var(--panel-well);border:1px solid var(--line-bright);border-left:3px solid var(--accent);display:flex;flex-direction:column;gap:7px;min-width:0}
+.bs-perm-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.bs-perm-head strong{font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--accent)}
+.bs-perm-head #gpu-enable{padding:5px 11px;font-size:12px;font-weight:600}
+.bs-perm-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px;align-items:start}
+.bs-perm-grid label{display:flex;align-items:flex-start;gap:7px;font-size:12px;line-height:1.35;color:var(--text);cursor:pointer;min-width:0}
+.bs-perm-grid input[type="checkbox"]{width:15px;height:15px;margin:2px 0 0;flex:none;accent-color:var(--accent)}
+.bs-unified-actions{display:flex;flex-direction:column;gap:6px;padding:4px 0;min-width:0}
+.bs-unified-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.bs-unified-btn{flex:1.4 1 220px;font-weight:700;padding:8px 14px;font-size:13px}
+.bs-restore-btn{flex:1 1 160px;font-weight:600;padding:8px 12px;font-size:13px}
+.bs-unified-status{margin:0!important}
+@container (max-width:740px){
+ .bs-three-pillars{grid-template-columns:minmax(0,1fr)}
+ .bs-perm-grid{grid-template-columns:minmax(0,1fr)}
+}
 @media(max-width:842px){
  #gpu-cooling .cool-matrix{grid-template-columns:minmax(0,1fr)}
  #tuning-page .bs-fours{display:grid;grid-template-columns:1fr 1fr}

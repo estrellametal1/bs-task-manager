@@ -188,7 +188,7 @@ class HermesPluginTests(unittest.TestCase):
 
     def test_register_binds_context_for_all_handlers(self):
         base = self._serve({
-            "/api/health": (200, {"application_id": "bs-tm", "version": "0.13.6", "pid": 42}, None),
+            "/api/health": (200, {"application_id": "bs-tm", "version": "0.13.7", "build_id": "DEUS_TM_0137_20261228", "pid": 42}, None),
             "/api/status": (200, {"sampled_at": "2026-12-28T00:00:00Z", "hardware": {"cpu_active_percent": 12.5}}, None),
             "/api/ai/activity": (200, {"available": True, "active_slots": 1, "aggregate_decode_tok_s": 88.2}, None),
         })
@@ -197,17 +197,33 @@ class HermesPluginTests(unittest.TestCase):
         status = json.loads(ctx.tools["bs_task_manager_status"]["handler"]({}))
         self.assertTrue(status["reachable"])
         self.assertEqual(base, status["base_url"])
-        self.assertEqual("0.13.6", status["version"])
+        self.assertEqual("0.13.7", status["version"])
+        self.assertEqual("DEUS_TM_0137_20261228", status["build_id"])
         metrics = json.loads(ctx.tools["bs_task_manager_metrics"]["handler"]({}))
         self.assertTrue(metrics["reachable"])
         self.assertEqual(12.5, metrics["cpu_active_percent"])
         self.assertEqual(88.2, metrics["ai_decode_tok_s"])
 
     def test_loopback_enforcement_and_redirect_refusal(self):
-        with self.assertRaises(ValueError):
-            plugin._loopback_base("http://example.com:8768")
-        with self.assertRaises(ValueError):
-            plugin._loopback_base("http://192.168.1.50:8768")
+        self.assertEqual("http://127.0.0.1:8768", plugin._loopback_base("http://127.0.0.1:8768/"))
+        self.assertEqual("http://localhost:8768", plugin._loopback_base("http://localhost:8768"))
+        self.assertEqual("http://[::1]:8768", plugin._loopback_base("http://[::1]:8768/"))
+        for bad in (
+            "http://example.com:8768",
+            "http://192.168.1.50:8768",
+            "http://evil.com@127.0.0.1:8768",
+            "http://user:pass@localhost:8768",
+            "http://@127.0.0.1:8768",
+            "http://127.0.0.1:8768/subpath",
+            "http://127.0.0.1:8768?x=1",
+            "http://127.0.0.1:8768#frag",
+            "http://127.0.0.1:8768?",
+            "http://127.0.0.1:8768#",
+            "http://127.0.0.1:8768;param=1",
+        ):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    plugin._loopback_base(bad)
         for status in (301, 302, 303, 307, 308):
             base = self._serve({
                 "/api/health": (status, {}, {"Location": "http://example.com/escape"}),
