@@ -2562,7 +2562,7 @@ function showCooling(available,ready){
   (f.policy===1&&Number.isFinite(f.target_duty)&&f.duty!==f.target_duty?' → '+f.target_duty+'% target':''))].join('     '):'Waiting for live GPU readback';
  $('gpu-cooling-status').textContent=lastGpuError||c.error||c.reason||
   (busy?'Controller busy · awaiting readback':gpuState.competing_controllers?.length?'Blocked by '+gpuState.competing_controllers.join(', '):
-  !supported?(c.note||'Enable the updated GPU controller to use fan controls.'):
+  !supported?(c.note||(gpuCanEnable.has(c.state)?'Enable GPU Controller below to unlock GPU fan controls.':'Enable the updated GPU controller to use fan controls.')):
   !full?'100% fan support unavailable':!(p.temperature_c>0&&p.temperature_c<80)?'GO requires a valid temperature below 80 °C.':'');
  const mode=$('gpu-fan-mode');
  if(c.go_cooling===true)mode.value='go';
@@ -3868,12 +3868,13 @@ function injectTunerPanel(){
   stanceBusy=true;refreshLink();
   try{
    const reply=await V1.sendCommand({action:'set_normal_mode'});
-   if(reply?.ok&&reply.result?.normal_mode)hyg.checked=false;
+   if(reply?.ok&&reply.result?.normal_mode){hyg.checked=false;hygDirty=false}
    else V1.toast('Normal',reply?.message||'Baseline restoration not confirmed. Check the receipt.','bad');
   }finally{stanceBusy=false;refreshLink()}
  };
  $v('auto-controls').append(auto,$v('ancilla-regime'),$v('ancilla-cooldown'));
  $v('gpu-link-enable').onclick=()=>$v('gpu-enable').click();
+ hyg.onchange=()=>{hygDirty=true;window.updateThreePillars?.()};
  lock.onchange=async()=>{
   const choice=lock.checked;
   lastGpuError='';
@@ -3902,7 +3903,7 @@ function injectTunerPanel(){
   refreshLink();
   try{
    const reply=await V1.sendCommand(payload);
-   if(reply?.result?.base_state_receipt)stagedLock=null;
+   if(reply?.result?.base_state_receipt){stagedLock=null;hygDirty=false}
   }finally{stanceBusy=false;refreshLink()}
  }));
  const restore=$v('ancilla-restore');
@@ -3921,9 +3922,10 @@ function injectTunerPanel(){
 /* ---- Status-driven rendering (hooked from v1 renderAncilla) ---- */
 window.__ancillaV2Render=(data)=>{
  const bs=data.base_state||{},rb=bs.readback||{},topo=rb.topology||{},ap=bs.autopilot||{};
- const auto=$v('ancilla-autopilot');
+ const auto=$v('ancilla-autopilot'),hyg=$v('ancilla-hygiene');
  base=bs;
  window.ancillaLivePolicy=typeof bs.gpu_controller_state==='string';
+ if(hyg&&!hygDirty&&typeof bs.include_hygiene==='boolean')hyg.checked=bs.include_hygiene;
  refreshLink();
  setText('ancilla-ro-power',rb.power_scheme||'unknown');
  const timer=$v('ancilla-ro-timer');
@@ -3970,6 +3972,7 @@ window.__ancillaV2Event=(evt)=>{
   renderReceipt(res.base_state_receipt,res.hygiene_receipt||null);
  if(evt.intent==='xray_process'&&res.ok)renderXray(res);
  if(['unified_tune','restore_all','cancel_unified_tune','set_normal_mode'].includes(evt.intent)){
+  hygDirty=false;
   window.syncUnifiedControls?.(evt);
   window.updateThreePillars?.();
  }
@@ -3984,7 +3987,7 @@ if(benchBtn)benchBtn.addEventListener('click',()=>{
  },0);
 });
 
-let base={},stagedLock=null,stanceBusy=false;
+let base={},stagedLock=null,stanceBusy=false,hygDirty=false;
 function refreshLink(){
  const lock=$v('ancilla-gpu-lock');
  if(!lock||V1.isRemote())return;
@@ -4039,7 +4042,9 @@ function refreshLink(){
  label.textContent=status;
  label.className='ro-v'+(ready&&!lock.checked&&!pending?' good':!ready?' warn':'');
  setText('gpu-link-note',lastGpuError?lastGpuError+' '+detail:detail);
- $v('gpu-link').dataset.warn=String(!ready||!!lastGpuError);
+ const linkEl=$v('gpu-link');
+ linkEl.dataset.warn=String(!ready||!!lastGpuError);
+ linkEl.hidden=Boolean(!portable&&gpuCanEnable.has(state)&&!lastGpuError&&!base.gpu_job&&!conflict&&!pending&&stagedLock===null&&document.getElementById('unified-tune-status'));
  setText('tuner-scope',portable?'CPU tuning · GPU monitoring only':'Local controls · GPU writes require approval');
  const job=base.gpu_job;
  setText('profile-job',lastGpuError||(job?'Last GPU job · '+job.action+' '+(job.profile||'')+' · '+job.state.replaceAll('_',' '):''));

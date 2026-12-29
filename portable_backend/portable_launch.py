@@ -14,8 +14,8 @@ import urllib.request
 import webbrowser
 
 APPLICATION_ID = "DEUS_TASK_MANAGER_PORTABLE"
-BUILD_ID = "DEUS_TM_0137_20261228"
-VERSION = "0.13.7"
+BUILD_ID = "DEUS_TM_0138_20261228"
+VERSION = "0.13.8"
 DEFAULT_PORT = 8768
 ASSETS = ("index.html", "suite.js", "suite.css", "portable_ui.js")
 BUNDLE = Path(__file__).resolve().parent

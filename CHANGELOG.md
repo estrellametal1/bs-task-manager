@@ -1,3 +1,10 @@
+# BS Task Manager 0.13.8
+
+## Sustained GPU-Timed CUDA Trials, Apex Apply Race Fix & Tuner Polish
+- **Sustained GPU-timed CUDA trials (`portable_backend/gpu_trial.py`):** Upgraded the synthetic matrix trial PTX kernel with a tiled inner repeat loop (`reps`) and CUDA hardware event timing (`cuEventRecord` / `cuEventElapsedTime`) after a short thermal/power steady-state warmup. Keeps 100% bit-exact binary-representable matrix verification (`fixture()` unchanged) while eliminating WDDM CPU scheduling noise and low-wattage under-loading on high-TDP GPUs so Apex OC, AI Work Efficiency, Gaming, and Math & Science sweeps measure repeatable hardware performance and stability.
+- **Post-sweep Apex apply stock-readback sync (`portable_backend/ancilla_service.py`):** Unified Auto-Tune now waits briefly for the 1 Hz GPU sampler to observe the broker's Stock restoration before validating `apex_authority` and retries transient stock-readback lag in `_submit_gpu_spaced`, preventing premature apply rejection right after a winning Apex sweep.
+- **Tuner UI state & banner polish (`suite.js`):** Synchronized `#ancilla-hygiene` with live `base_state.include_hygiene` (matching the RAM pillar badge), clarified GPU fan status text when the controller is `NOT_ENABLED`, and eliminated duplicate stacked controller-off warning banners.
+
 # BS Task Manager 0.13.7
 
 ## Unified Apex Auto-Tune, P8 Idle Admission & Streamlined Tuner

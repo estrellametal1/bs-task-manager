@@ -2435,7 +2435,8 @@ class AncillaService:
                 except ValueError as exc:
                     msg = str(exc)
                     retryable = ("Await prior command acknowledgment" in msg
-                                 or "Prior command lacks acknowledgment" in msg)
+                                 or "Prior command lacks acknowledgment" in msg
+                                 or "Apex requires stock readback" in msg)
                     if retryable and time.monotonic() < deadline:
                         pass
                     else:
@@ -2691,6 +2692,22 @@ class AncillaService:
                 return
 
             self._set_unified_fields(gen, phase="GPU_APPLY", candidate=ctrl)
+            # Wait briefly for the 1 Hz GPU sampler to observe the broker's
+            # just-completed Stock restore before GPUControl validates apex_authority.
+            if profile == APEX:
+                try:
+                    from gpu_policy import matches as _gpu_matches, settings_for_preset as _gpu_preset, with_cooling as _gpu_cooling
+                    wait_stock_until = time.monotonic() + 4.0
+                    while time.monotonic() < wait_stock_until and not self._unified_cancelled(gen):
+                        cur_sample = (self.gpu.snapshot() or {}).get("sample") or {}
+                        if not all(k in cur_sample for k in ("power", "fans", "core_offset", "memory_offset")):
+                            break
+                        expected_stock = _gpu_cooling(_gpu_preset("Stock", cur_sample), ctrl.get("go_cooling") is True)
+                        if _gpu_matches(expected_stock, cur_sample):
+                            break
+                        self._unified_stop.wait(0.25)
+                except Exception:
+                    pass
             apply_cmd: dict[str, Any] = {
                 "action": "apply",
                 "settings": dict(ctrl["settings"]),

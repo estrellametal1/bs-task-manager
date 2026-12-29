@@ -188,7 +188,7 @@ class HermesPluginTests(unittest.TestCase):
 
     def test_register_binds_context_for_all_handlers(self):
         base = self._serve({
-            "/api/health": (200, {"application_id": "bs-tm", "version": "0.13.7", "build_id": "DEUS_TM_0137_20261228", "pid": 42}, None),
+            "/api/health": (200, {"application_id": "bs-tm", "version": "0.13.8", "build_id": "DEUS_TM_0138_20261228", "pid": 42}, None),
             "/api/status": (200, {"sampled_at": "2026-12-28T00:00:00Z", "hardware": {"cpu_active_percent": 12.5}}, None),
             "/api/ai/activity": (200, {"available": True, "active_slots": 1, "aggregate_decode_tok_s": 88.2}, None),
         })
@@ -197,8 +197,8 @@ class HermesPluginTests(unittest.TestCase):
         status = json.loads(ctx.tools["bs_task_manager_status"]["handler"]({}))
         self.assertTrue(status["reachable"])
         self.assertEqual(base, status["base_url"])
-        self.assertEqual("0.13.7", status["version"])
-        self.assertEqual("DEUS_TM_0137_20261228", status["build_id"])
+        self.assertEqual("0.13.8", status["version"])
+        self.assertEqual("DEUS_TM_0138_20261228", status["build_id"])
         metrics = json.loads(ctx.tools["bs_task_manager_metrics"]["handler"]({}))
         self.assertTrue(metrics["reachable"])
         self.assertEqual(12.5, metrics["cpu_active_percent"])

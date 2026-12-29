@@ -297,10 +297,10 @@ class ObserverUnifiedAndCommandTests(unittest.TestCase):
         return gpu
 
     def test_versions_dead_methods_and_voice_script_sync(self):
-        self.assertEqual(portable_monitor.VERSION, "0.13.7")
-        self.assertEqual(portable_monitor.BUILD_ID, "DEUS_TM_0137_20261228")
-        self.assertEqual(portable_launch.VERSION, "0.13.7")
-        self.assertEqual(portable_launch.BUILD_ID, "DEUS_TM_0137_20261228")
+        self.assertEqual(portable_monitor.VERSION, "0.13.8")
+        self.assertEqual(portable_monitor.BUILD_ID, "DEUS_TM_0138_20261228")
+        self.assertEqual(portable_launch.VERSION, "0.13.8")
+        self.assertEqual(portable_launch.BUILD_ID, "DEUS_TM_0138_20261228")
         self.assertFalse(hasattr(ancilla.FlightRecorder, "play_boot_roar"))
         self.assertFalse(hasattr(ancilla.Autopilot, "play_boot_roar"))
         self.assertTrue(hasattr(ancilla.AncillaService, "play_boot_roar"))
@@ -594,6 +594,70 @@ class ObserverUnifiedAndCommandTests(unittest.TestCase):
                 "include_board_fans": True,
             },
         )
+
+    def test_unified_apex_waits_for_stock_readback_before_apply(self):
+        gpu = self._gpu_mock()
+        apply_calls = {"n": 0}
+        snap_polls = {"n": 0}
+        base_sample = dict(gpu.snapshot.return_value["sample"])
+        stale_sample = {
+            **base_sample,
+            "power": {**base_sample["power"], "current_w": 460.0},
+            "core_offset": {**base_sample["core_offset"], "current": 15},
+            "fans": {**base_sample["fans"], "values": [{"index": 0, "duty": 100, "policy": 1, "target_duty": 100}]},
+        }
+        state_box = {"controller": {"state": "READY", "id": "init"}, "sample": base_sample}
+
+        def dynamic_snap():
+            if state_box["controller"].get("state") == "CANDIDATE_MEASURED":
+                snap_polls["n"] += 1
+                # First two polls after CANDIDATE_MEASURED still carry stale Trial #12 telemetry.
+                sample = stale_sample if snap_polls["n"] <= 2 else base_sample
+                return {"controller": dict(state_box["controller"]), "sample": sample}
+            return {"controller": dict(state_box["controller"]), "sample": dict(state_box["sample"])}
+
+        def req(cmd):
+            if cmd["action"] == "tune":
+                jid = "c" * 32
+                state_box["controller"] = {
+                    "state": "CANDIDATE_MEASURED",
+                    "id": jid,
+                    "profile": "Apex",
+                    "stock_restored": True,
+                    "go_cooling": False,
+                    "selected_power_w": 480,
+                    "selected_core_offset_mhz": 45,
+                    "settings": {"core_offset_mhz": 45, "memory_offset_mhz": 0,
+                                 "power_limit_w": 480, "fan_mode": "automatic"},
+                }
+                return {"state": "QUEUED", "id": jid}
+            if cmd["action"] == "apply":
+                apply_calls["n"] += 1
+                if apply_calls["n"] == 1:
+                    raise ValueError("Apex requires stock readback and the exact measured candidate")
+                jid = "d" * 32
+                state_box["controller"] = {"state": "APPLIED_READBACK_VERIFIED", "id": jid}
+                return {"state": "QUEUED", "id": jid}
+            return {"state": "QUEUED", "id": "e" * 32}
+
+        gpu.snapshot.side_effect = dynamic_snap
+        gpu.request.side_effect = req
+        svc = ancilla.AncillaService(gpu=gpu)
+        self.addCleanup(svc.stop)
+        svc.scan_frozen_apps = Mock(return_value=[])
+        res = svc.run_unified_tune({
+            "profile": "Apex",
+            "acknowledge_risk": True,
+            "acknowledge_upper_power": True,
+            "auto_apply": True,
+        })
+        self.assertTrue(res["ok"])
+        svc._unified_thread.join(timeout=8.0)
+        ut = svc.unified_tune_state()
+        self.assertEqual(ut["phase"], "COMPLETED", ut)
+        self.assertTrue(ut["applied"])
+        self.assertGreaterEqual(snap_polls["n"], 3)
+        self.assertEqual(apply_calls["n"], 2)
 
 
 if __name__ == "__main__":
