@@ -173,7 +173,7 @@ class FanHTTPTests(unittest.TestCase):
         self.fans = Mock(token="fixture-token")
         self.fans.snapshot.return_value = {"available": True, "request_token": "fixture-token"}
         self.fans.request.return_value = {"state": "WAITING_FOR_WINDOWS"}
-        self.runtime = Mock(fans=self.fans)
+        self.runtime = Mock(fans=self.fans, tuner=None, control_command_lock=threading.RLock())
         self.runtime.health.return_value = {"user_fan_control": True}
         self.server = monitor.Server(("127.0.0.1", 0), monitor.handler_for(self.runtime, 0))
         self.port = self.server.server_port

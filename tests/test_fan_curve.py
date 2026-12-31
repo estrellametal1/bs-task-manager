@@ -53,8 +53,17 @@ class FanCurveTests(SimulatedSweep):
         self.assertTrue(on["manual_lease_expires"])
         self.assertEqual(off["state"],"FIRMWARE_FANS_RESTORED")
 
-    def test_curve_blocks_tuning_until_auto(self):
-        _,refused=self.session([(0,"fan_curve",dict(settings=POINTS)),(3,"tune",dict(profile="Gaming"))])
+    def test_overclock_tuning_replaces_curve_with_full_fans(self):
+        _,measured=self.session([(0,"fan_curve",dict(settings=POINTS)),(3,"tune",dict(profile="Gaming"))])
+        self.assertEqual(measured["state"],"NO_CONSISTENT_GAIN")
+        self.assertTrue(measured["go_cooling"])
+        self.assertIsNone(measured["fan_curve"])
+        self.assertIsNone(measured["manual_lease_expires"])
+        self.assertEqual(self.gpu.calls[-1],("fans",None))
+        self.assertEqual(len(self.children),12)
+
+    def test_curve_still_blocks_efficiency_without_stock_preparation(self):
+        _,refused=self.session([(0,"fan_curve",dict(settings=POINTS)),(3,"tune",dict(profile="AI Work"))])
         self.assertEqual(refused["state"],"FAILED")
         self.assertEqual(self.gpu.calls[-1],("fans",None))
         self.assertFalse(self.children)

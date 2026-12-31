@@ -475,6 +475,19 @@ def serve_controller(gpu, spec, directory, publish):
     emit = publish
     def publish(value):
         emit({**value, "fan_curve":curve, "curve_target":target, "go_cooling": go, "manual_lease_expires": manual_deadline})
+    def overclock_cooling(sample):
+        """Verify full fan takeover before any overclock or preparation writes."""
+        nonlocal curve, target, fan_count, go, touched_fans, manual_deadline
+        result = set_cooling(gpu, sample, True)
+        # set_cooling either verifies 100%, or verifies its rollback to Auto.
+        # Neither outcome may retain a previous curve/lease in the controller.
+        curve = target = None
+        fan_count = 0
+        manual_deadline = None
+        go = touched_fans = result["state"] == "APPLIED_READBACK_VERIFIED"
+        if not go:
+            raise RuntimeError("Overclock stopped: 100% GPU fan control was not verified. " + result.get("error", ""))
+        return result["after"]
     needs_recovery, failure = False, None
     # A measured pair is usable only for the very next command in this controller.
     candidate, upper_stock, last_id = None, None, None
@@ -563,7 +576,8 @@ def serve_controller(gpu, spec, directory, publish):
                         if action not in {"fan_max","fan_auto","reset","preset","apply","tune","fan_curve"}:
                             raise ValueError("Unknown controller action")
                         atomic(directory/f"BEFORE_{last_id}.json", {"action": action, "sample": sample})
-                        if curve is not None and action not in {"fan_auto", "fan_max", "reset", "fan_curve"} and not (action == "tune" and prepare_stock):
+                        oc_tune = action == "tune" and canonical_profile(job.get("profile")) in set(OWNER_WORKLOADS) - {AI}
+                        if curve is not None and action not in {"fan_auto", "fan_max", "reset", "fan_curve"} and not (action == "tune" and (prepare_stock or oc_tune)):
                             raise ValueError("Return GPU fans to Auto before changing clocks or starting a test")
                         if action=="fan_curve":
                             if set(job)!={"id","token","at","action","settings","acknowledge_risk"}:
@@ -613,6 +627,12 @@ def serve_controller(gpu, spec, directory, publish):
                         elif action == "apply":
                             settings = job.get("settings")
                         elif action == "tune":
+                            if oc_tune:
+                                # Check Apex authority before the fan-only write. The
+                                # trial runner repeats its complete admission checks.
+                                apex_authority(job, sample)
+                                publish({"state": "PREPARED", "id": last_id, "phase": "COOLING"})
+                                sample = overclock_cooling(sample)
                             if prepare_stock:
                                 target_go = False if curve is not None else go
                                 target_stock = with_cooling(settings_for_preset("Stock", sample), target_go)
@@ -649,6 +669,12 @@ def serve_controller(gpu, spec, directory, publish):
                             settings = with_cooling(settings, True)
                         if action != "reset" and not 0 < sample["temperature_c"] < 75:
                             raise ValueError("GPU already >=75 C; only stock reset admitted")
+                        if action == "apply":
+                            validated = validate_settings(settings, sample, apex_w=upper_w)
+                            if validated["core_offset_mhz"] > 0 or validated["memory_offset_mhz"] > 0:
+                                publish({"state": "PREPARED", "id": last_id, "phase": "COOLING"})
+                                sample = overclock_cooling(sample)
+                                settings = with_cooling(validated, True)
                         publish({"state": "PREPARED", "id": job["id"], "requested": settings, "before": sample})
                         if action != "reset":
                             previous = current_settings(sample)

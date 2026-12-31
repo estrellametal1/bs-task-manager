@@ -156,13 +156,13 @@ footer{margin:0;padding:5px 14px;flex:none;font-size:10.5px;color:var(--muted);w
   </div>
   <div class="brand-copy">
    <div class="brand-title-row"><h1>BS Task Manager</h1><span class="os-pill" title="BrainSlayer Operating System · DNAi Task Manager Suite · EMP Software (Estrella Metal Productions Software, Est. 2024)">BRAINSLAYER OS // DNAi SUITE</span></div>
-   <div class="muted brand-sub">v0.13.8 · Local controls · No usage analytics</div>
+   <div class="muted brand-sub">v0.14.2 · Local controls · No usage analytics</div>
   </div>
  </div>
 
  <div class="topbar-vitals" aria-label="At-a-glance vitals">
   <button type="button" class="vital-chip" data-jump="performance" title="CPU utilization"><span class="vital-k">CPU</span><strong id="top-cpu">—</strong></button>
-  <button type="button" class="vital-chip" data-jump="gpu" title="GPU utilization"><span class="vital-k">GPU</span><strong id="top-gpu">—</strong></button>
+  <span id="top-gpus" class="topbar-gpu-chips" aria-label="Detected GPUs"><button type="button" class="vital-chip vital-gpu" data-jump="gpu" title="GPU utilization"><span class="vital-k">GPU</span><strong id="top-gpu">—</strong></button></span>
   <button type="button" class="vital-chip" data-jump="memory" title="Host RAM usage"><span class="vital-k">RAM</span><strong id="top-ram">—</strong></button>
   <button type="button" class="vital-chip vital-therm" data-jump="cooling" title="CPU / GPU temperatures"><span class="vital-k">TEMP</span><strong id="top-temp">—</strong></button>
  </div>
@@ -324,6 +324,8 @@ footer{margin:0;padding:5px 14px;flex:none;font-size:10.5px;color:var(--muted);w
 </article>
 </div>
 
+<section id="perf-gpu-strip" class="perf-gpu-strip" aria-label="All detected GPUs live telemetry" hidden></section>
+
 <div class="perf-charts">
 <section class="chart r10-cpu-pane" id="perf-cpu-pane" aria-labelledby="perf-cpu-title">
  <div class="r10-cpu-heading"><h3 id="perf-cpu-title">CPU activity</h3><label class="r10-cpu-view-label" for="perf-cpu-view">Graph <select id="perf-cpu-view" aria-controls="perf-cpu-chart perf-cpu-grid"><option value="overall">Overall</option><option value="logical">All logical processors</option></select></label></div>
@@ -332,7 +334,7 @@ footer{margin:0;padding:5px 14px;flex:none;font-size:10.5px;color:var(--muted);w
  <div id="perf-cpu-grid" class="r10-cpu-grid" role="list" aria-label="All logical processor graphs" hidden></div>
  <div class="r10-cpu-footer"><span id="perf-cpu-definition">Past 60 seconds · 0–100%. Activity includes kernel time.</span><span id="perf-cpu-state">Waiting for CPU telemetry…</span></div>
 </section>
-<section class="chart"><div class="row"><h3>GPU &amp; VRAM</h3><span class="legend">Emerald: GPU · Violet: VRAM</span></div><canvas id="perf-gpu-chart" aria-label="GPU and dedicated memory utilization over sixty seconds"></canvas></section>
+<section class="chart"><div class="row"><h3>GPU &amp; VRAM</h3><span class="legend" id="perf-gpu-chart-legend">Emerald: GPU · Violet: VRAM</span></div><canvas id="perf-gpu-chart" aria-label="GPU and dedicated memory utilization over sixty seconds"></canvas></section>
 </div>
 
 <div class="perf-lower-deck" id="perf-lower-deck">
@@ -370,9 +372,9 @@ footer{margin:0;padding:5px 14px;flex:none;font-size:10.5px;color:var(--muted);w
 <div class="cpu-caption"><span>60 seconds · logical processors · hover for CPU ID and values</span><div class="legend"><span class="key">Active</span><span class="key kernel">Kernel subset</span><span>0–100%</span></div></div>
 </section>
 
-<section id="gpu-page" class="page" role="tabpanel" aria-labelledby="tab-gpu" hidden><div class="page-heading"><h2>GPU</h2><div class="legend" id="gpu-detail">Checking device…</div></div><div class="charts" style="grid-template-columns:1fr">
-<div class="chart"><div class="row"><h3>GPU utilization</h3><span id="gpu-current"></span></div><div class="legend">Device-wide sample, not proof of CEC GPU use · 0–100%</div><canvas id="gpu-chart" aria-label="GPU utilization history"></canvas></div>
-<div class="chart"><div class="row"><h3>Dedicated GPU memory</h3><span id="gpu-vram-current"></span></div><div class="legend">VRAM · 0–100% of device capacity</div><canvas id="gpu-vram-chart" aria-label="Dedicated GPU memory history"></canvas></div>
+<section id="gpu-page" class="page" role="tabpanel" aria-labelledby="tab-gpu" hidden><div class="page-heading"><h2>GPU</h2><div class="legend" id="gpu-detail">Checking device…</div></div><div id="gpu-page-cards" class="gpu-page-cards" hidden></div><div class="charts" style="grid-template-columns:1fr">
+<div class="chart"><div class="row"><h3>GPU utilization</h3><span id="gpu-current"></span></div><div class="legend" id="gpu-page-util-legend">Device-wide sample, not proof of CEC GPU use · 0–100%</div><canvas id="gpu-chart" aria-label="GPU utilization history"></canvas></div>
+<div class="chart"><div class="row"><h3>Dedicated GPU memory</h3><span id="gpu-vram-current"></span></div><div class="legend" id="gpu-page-vram-legend">VRAM · 0–100% of device capacity</div><canvas id="gpu-vram-chart" aria-label="Dedicated GPU memory history"></canvas></div>
 </div><div class="note">Observed samples only. GPU candidate execution is reported separately on each completed worker.</div></section>
 
 <section id="memory-page" class="page" role="tabpanel" aria-labelledby="tab-memory" hidden><div class="page-heading"><h2>Memory</h2><div class="legend" id="memory-detail"></div></div><div class="charts" style="grid-template-columns:1fr;grid-template-rows:1fr">
@@ -496,12 +498,46 @@ function render(d){latest=d;const c=d.coverage||{},h=d.hardware||{},g=h.gpu||{},
  }
  if(selectedPage==='cpu')coreGraphs(h.logical_cpus||[],hist);
  if(selectedPage==='gpu'){
-  const gch=(d.gpu_control?.history||[]).map(p=>({at:p.sampled_at,gpu:p.utilization_percent,vram:p.vram_total_bytes?p.vram_used_bytes/p.vram_total_bytes*100:null}));
-  const srcHist=gch.length?gch:hist;
-  chart('gpu-chart',srcHist,[['gpu',cssVar('--c-gpu','#36f5c8')]]);chart('gpu-vram-chart',srcHist,[['vram',cssVar('--c-vram','#8b7dff')]]);
+  const allGpus=Array.isArray(h.gpus)&&h.gpus.length?h.gpus:(Array.isArray(g.gpus)&&g.gpus.length?g.gpus:(g.available?[g]:[]));
+  const liveGpus=allGpus.filter(x=>x&&x.available);
+  if(liveGpus.length>1){
+   const colors=[cssVar('--c-gpu','#36f5c8'),cssVar('--c-ram','#ffaa33'),cssVar('--c-cpu','#4cc9ff'),'#ff5c8a'];
+   const rows=hist.map(p=>{
+    const row={at:p.at};
+    liveGpus.slice(0,4).forEach((dev,i)=>{
+     const found=Array.isArray(p.gpus)?p.gpus.find(item=>item.id===(dev.uuid||dev.id)||item.index===dev.index):null;
+     row['u'+i]=found?found.util:(i===0?p.gpu:null);
+     row['v'+i]=found?found.vram:(i===0?p.vram:null);
+    });
+    return row;
+   });
+   chart('gpu-chart',rows,liveGpus.slice(0,4).map((_,i)=>['u'+i,colors[i]]));
+   chart('gpu-vram-chart',rows,liveGpus.slice(0,4).map((_,i)=>['v'+i,colors[i]]));
+  }else{
+   const gch=(d.gpu_control?.history||[]).map(p=>({at:p.sampled_at,gpu:p.utilization_percent,vram:p.vram_total_bytes?p.vram_used_bytes/p.vram_total_bytes*100:null}));
+   const srcHist=gch.length?gch:hist;
+   chart('gpu-chart',srcHist,[['gpu',cssVar('--c-gpu','#36f5c8')]]);chart('gpu-vram-chart',srcHist,[['vram',cssVar('--c-vram','#8b7dff')]]);
+  }
  }
  if(selectedPage==='memory')chart('memory-chart',hist,[['ram',cssVar('--c-cpu','#4cc9ff')],['vram',cssVar('--c-gpu','#36f5c8')]]);
- if(selectedPage==='cooling')chart('temp-chart',hist,[['gpu_temperature',cssVar('--c-gpu','#36f5c8')],['cpu_temperature',cssVar('--c-kern','#ffaa33')],['cpu_core_max',cssVar('--c-hot','#ff3b6b')]],120);
+ if(selectedPage==='cooling'){
+  const allGpus=Array.isArray(h.gpus)&&h.gpus.length?h.gpus:(Array.isArray(g.gpus)&&g.gpus.length?g.gpus:[]);
+  const liveGpus=allGpus.filter(x=>x&&x.available);
+  if(liveGpus.length>1){
+   const tRows=hist.map(p=>{
+    const row={at:p.at,cpu_temperature:p.cpu_temperature,cpu_core_max:p.cpu_core_max};
+    liveGpus.slice(0,4).forEach((dev,i)=>{
+     const found=Array.isArray(p.gpus)?p.gpus.find(item=>item.id===(dev.uuid||dev.id)||item.index===dev.index):null;
+     row['gt'+i]=found?found.temp:(i===0?p.gpu_temperature:null);
+    });
+    return row;
+   });
+   const gColors=[cssVar('--c-gpu','#36f5c8'),'#4cc9ff','#c084fc','#f472b6'];
+   chart('temp-chart',tRows,[...liveGpus.slice(0,4).map((_,i)=>['gt'+i,gColors[i]]),['cpu_temperature',cssVar('--c-kern','#ffaa33')],['cpu_core_max',cssVar('--c-hot','#ff3b6b')]],120);
+  }else{
+   chart('temp-chart',hist,[['gpu_temperature',cssVar('--c-gpu','#36f5c8')],['cpu_temperature',cssVar('--c-kern','#ffaa33')],['cpu_core_max',cssVar('--c-hot','#ff3b6b')]],120);
+  }
+ }
  if(selectedPage==='evidence'){
   chart('host-chart',hist,[['cpu_active',cssVar('--c-cpu','#4cc9ff')],['cpu_kernel',cssVar('--c-kern','#ffaa33')]]);chart('cec-chart',ph,[['active',cssVar('--c-vram','#8b7dff')],['kernel',cssVar('--c-kern','#ffaa33')]],Math.max(100,...ph.map(x=>Math.ceil((x.active||0)/100)*100)));
   const e=$('evidence');e.replaceChildren();for(const [label,val] of [['Authority manifest',d.manifest],['Worst accepted intertwining',`${sci(d.worst_intertwining)} / 1.00e-12 gate`],['Worst orthogonality',sci(d.worst_orthogonality)],['Replay',d.replay_ok?'PASS for matching checkpoint counts':'NOT CONFIRMED'],['Source backend',d.backend_note],['Run',d.run_path],['Checkpoint age',duration(d.checkpoint_age_seconds)],['CPU chart definition',h.cpu_time_definition],['CEC evidence sample (5-second cache)',d.sampled_at],['Hardware sample (1 second)',h.sampled_at],['Polling policy','CPU/RAM/process 1 s · GPU 15 s · CEC evidence 5 s'],['Evidence collector',d.evidence_collection_error||'Ready'],['GPU sample',g.sampled_at||'Unavailable']]){e.append(node('dt',label),node('dd',val??'Unavailable'))}

@@ -97,21 +97,26 @@ class GPUControl:
     def __init__(self):
         self.token = secrets.token_hex(32)
         self.stop, self.lock = threading.Event(), threading.Lock()
+        self._wake = threading.Event()
         self.command_lock = threading.Lock()
         self.sample = {"available": False, "error": "Collecting NVIDIA sample"}
+        self.samples_by_uuid = {}
         self.history = collections.deque(maxlen=65)
         self.directory, self.last_request, self.waiting = None, None, None
         self.enable_error = None
-        self.devices, self.target = [], None
+        self.devices, self.other_devices, self.target = [], [], None
         self.last_probe = 0
+        self._wmi_next_due = 0.0
 
     def start(self):
         threading.Thread(target=self.loop, daemon=True, name="Deus-NVML-readonly").start()
 
     def loop(self):
-        from gpu_backend import enumerate_devices
+        from gpu_backend import enumerate_devices, _probe_handle_readonly, n as nvml_mod
+        from telemetry import merge_gpu_inventories, query_windows_display_adapters
         gpu = None
         while not self.stop.is_set():
+            self._wake.clear()
             try:
                 if gpu is None or (self.target and gpu.uuid != self.target):
                     if gpu is not None:
@@ -127,12 +132,45 @@ class GPUControl:
                     value["extended_sensors"] = read_extended_gpu(gpu.handle)
                 except Exception:
                     value["extended_sensors"] = {"status":"UNAVAILABLE","fields":{},"fans":[]}
+                all_samples = {gpu.uuid: dict(value)}
+                for dev in self.devices:
+                    dev_uuid = dev.get("uuid")
+                    if not dev_uuid or dev_uuid == gpu.uuid:
+                        continue
+                    try:
+                        other_h = nvml_mod.nvmlDeviceGetHandleByUUID(dev_uuid)
+                        other = _probe_handle_readonly(other_h, index=dev.get("index"), driver=value.get("driver"))
+                        try:
+                            other["extended_sensors"] = read_extended_gpu(other_h, nvml_mod)
+                        except Exception:
+                            other["extended_sensors"] = {"status": "UNAVAILABLE", "fields": {}, "fans": []}
+                        all_samples[dev_uuid] = other
+                    except Exception:
+                        continue
+                if time.monotonic() >= self._wmi_next_due:
+                    try:
+                        merged = merge_gpu_inventories(list(all_samples.values()), query_windows_display_adapters())
+                        others = [g for g in merged if g.get("inventory_only")]
+                        with self.lock:
+                            self.other_devices = others
+                    except Exception:
+                        pass
+                    self._wmi_next_due = time.monotonic() + 45.0
                 with self.lock:
                     if self.target == gpu.uuid:
                         self.sample = value
+                        self.samples_by_uuid = all_samples
                         self.history.append(value)
                         self.last_probe = time.monotonic()
             except Exception as error:
+                if time.monotonic() >= self._wmi_next_due:
+                    try:
+                        merged = merge_gpu_inventories([], query_windows_display_adapters())
+                        with self.lock:
+                            self.other_devices = [g for g in merged if g.get("inventory_only")]
+                    except Exception:
+                        pass
+                    self._wmi_next_due = time.monotonic() + 45.0
                 with self.lock:
                     self.sample = {"available": False, "error": str(error), "sampled_at": time.time()}
                 if gpu is not None:
@@ -141,7 +179,13 @@ class GPUControl:
                     except Exception:
                         pass
                     gpu = None
-            self.stop.wait(1 if gpu else 5)
+            wait_s = 1 if gpu else 5
+            deadline = time.monotonic() + wait_s
+            while not self.stop.is_set() and not self._wake.is_set():
+                rem = deadline - time.monotonic()
+                if rem <= 0:
+                    break
+                self._wake.wait(min(0.15, rem))
         if gpu is not None:
             gpu.close()
 
@@ -155,15 +199,62 @@ class GPUControl:
             self.history.clear()
             self.sample = {"available": False, "error": "Reading the selected adapter"}
             self.last_probe = 0
-        return {"state": "SELECTED"}
+        self._wake.set()
+        return {"state": "SELECTED", "selected": device}
+
+    def get_sample_by_uuid(self, device_uuid):
+        with self.lock:
+            row = self.samples_by_uuid.get(device_uuid)
+            return dict(row) if isinstance(row, dict) else None
 
     def snapshot(self, include_token=False):
         with self.lock:
+            samples_map = {k: dict(v) for k, v in self.samples_by_uuid.items()}
+            other_devs = [dict(x) for x in self.other_devices]
             value = {"sample": dict(self.sample), "history": list(self.history), "presets": PRESETS,
+                     "gpus": list(samples_map.values()), "samples_by_uuid": samples_map,
+                     "other_devices": other_devs,
                      "controller": {"state": "NOT_ENABLED", "writes_live_verified": False},
                      "auto_tuner": "Bounded 12-trial synthetic sweep of GPU core offsets or AI power ceilings; explicit Start only; restores stock; not scientific/game stability qualification",
                      "limits": "No voltage or startup changes. Above-factory power requires an explicit Apex sweep and separate approval to apply its measured result. Software guards cannot protect against crashes."}
-        value["devices"] = list(self.devices)
+        nv_devices = []
+        for d in self.devices:
+            uid = d.get("uuid")
+            s_row = samples_map.get(uid) or {}
+            nv_devices.append({
+                **d,
+                "id": uid or f"nvml:{d.get('index', 0)}",
+                "vendor": "NVIDIA",
+                "tunable": True,
+                "read_only": False,
+                "backend": "nvml",
+                "temperature_c": s_row.get("temperature_c"),
+                "utilization_percent": s_row.get("utilization_percent"),
+                "power_w": s_row.get("power_w"),
+                "power_limit_w": s_row.get("power_limit_w"),
+                "vram_used_bytes": s_row.get("vram_used_bytes"),
+                "vram_total_bytes": s_row.get("vram_total_bytes"),
+            })
+        all_devices = list(nv_devices)
+        for pos, o in enumerate(other_devs):
+            all_devices.append({
+                "index": len(nv_devices) + pos,
+                "id": o.get("id") or f"wmi:{pos}",
+                "uuid": None,
+                "name": o.get("name") or f"Display Adapter {pos}",
+                "vendor": o.get("vendor") or "Other",
+                "adapter_type": o.get("adapter_type") or "other",
+                "driver": o.get("driver"),
+                "windows_status": o.get("windows_status"),
+                "pnp_device_id": o.get("pnp_device_id"),
+                "adapter_ram_bytes": o.get("adapter_ram_bytes"),
+                "tunable": False,
+                "read_only": True,
+                "backend": "wmi",
+                "reason": o.get("reason") or "Non-NVIDIA / Windows display adapter (read-only)",
+            })
+        value["devices"] = nv_devices
+        value["all_devices"] = all_devices
         value["selected"] = self.target
         if self.last_probe and time.monotonic()-self.last_probe > 5:
             value["sample"] = {"available": False, "error": "Stale GPU telemetry"}
@@ -245,6 +336,7 @@ class GPUControl:
         """Let the broker restore owned settings before its parent goes away."""
         with self.command_lock:
             self.stop.set()
+            self._wake.set()
             directory = self.directory
             if not directory:
                 return True

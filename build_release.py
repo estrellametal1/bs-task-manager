@@ -1,4 +1,4 @@
-"""BS Task Manager 0.13.8 portable build. Pinned inputs, privacy-scrubbed, no live state.
+"""BS Task Manager 0.14.2 portable build. Pinned inputs, privacy-scrubbed, no live state.
 
 Builds the die-cut-icon "BS Task Manager.exe" (PyInstaller onedir, _internal
 beside the EXE), the user-facing ZIP with START_HERE.txt, and RELEASE_MANIFEST.json
@@ -25,8 +25,8 @@ BUILD = HERE / "build"
 STAGE = BUILD / "source"
 APP_NAME = "BSTaskManager"
 EXE_NAME = "BS Task Manager"
-VERSION = "0.13.8"
-BUILD_ID = "DEUS_TM_0138_20261228"
+VERSION = "0.14.2"
+BUILD_ID = "DEUS_TM_0142_20261231"
 APP_ID = "DEUS_TASK_MANAGER_PORTABLE"
 ASSETS = ("index.html", "suite.js", "suite.css", "portable_ui.js")
 BINARY_ASSETS = ("ancilla_bin/deus_ancilla.exe", "ancilla_bin/brainslayer_roar.wav",
@@ -48,7 +48,7 @@ FORBIDDEN_NAMES = {
     "extended_observer.py", "fabric_evidence.py", "fabric_results.py",
     "fabric_runtime.py"
 }
-START_HERE = """BS TASK MANAGER 0.13.8 - PORTABLE WINDOWS x64
+START_HERE = """BS TASK MANAGER 0.14.2 - PORTABLE WINDOWS x64
 BrainSlayer OS / DNAi Task Manager Suite / EMP Software (Estrella Metal Productions)
 
 QUICK START
@@ -76,6 +76,12 @@ GOOD TO KNOW
   and the combat roar. Mute/skip controls sit at the top-right of the splash.
 - Work & Agents opens with live 60-second lines. Choose Lane lines to compare speeds.
   History supports Lines and Combined bars across six ranges. Find PC-Z Specs under Hardware.
+- Open AI Workstation for simultaneous multi-GPU UUID + non-NVIDIA adapter telemetry,
+  multi-endpoint inference monitoring, live Verdant Vision (:8772) perception telemetry,
+  read-only Kanban agent telemetry, Verdant Mind v1.5 learning counters, fail-closed
+  hardware health gating, and the 12-step transactional workstation profile switcher with
+  truthful readiness verification, global intake-pause sentinel, honest checkpoint replay,
+  and automatic rollback.
 - Users, Details and Services inspect sessions and service PIDs. App history stays in RAM.
 - Press Ctrl+K or click the VOICE button for hands-free local AI commands.
   Ancilla runs on the CPU. No GPU inference runtime is needed.
@@ -141,7 +147,7 @@ def stage_inputs(input_path):
         (STAGE / name).write_bytes(data)
         pins[name] = actual
     required = set(ASSETS) | {"portable_launch.py", "portable_monitor.py",
-                              "ancilla_service.py", "disk_inventory.ps1", "gpu_backend.py",
+                              "ancilla_service.py", "ancilla_workstation.py", "disk_inventory.ps1", "gpu_automation.py", "gpu_backend.py",
                               "gpu_broker.py", "fan_control.py", "gpu_control.py", "gpu_policy.py",
                               "gpu_trial.py", "gpu_workloads.py", "boards.py", "platform_review.py", "startup_apps.py", "ai_history.py", "manager_views.py", "sensor_bridge.py"} | set(BINARY_ASSETS)
     if not required.issubset(pins):
@@ -222,7 +228,7 @@ datas += copy_metadata('psutil') + copy_metadata('nvidia-ml-py')
 a = Analysis(
     [str(stage / 'portable_launch.py')],
     pathex=[str(stage)], binaries=[], datas=datas,
-    hiddenimports=['portable_monitor', 'ancilla_service', 'pynvml', 'psutil._psutil_windows', 'gpu_broker', 'gpu_trial', 'gpu_control', 'fan_control', 'boards'],
+    hiddenimports=['portable_monitor', 'ancilla_service', 'ancilla_workstation', 'gpu_automation', 'pynvml', 'psutil._psutil_windows', 'gpu_broker', 'gpu_trial', 'gpu_control', 'fan_control', 'boards'],
     hookspath=[], hooksconfig={{}}, runtime_hooks=[],
     excludes=['tkinter', 'monitor', 'launch', 'extended_observer',
               'fabric_evidence', 'fabric_results', 'fabric_runtime',
@@ -261,7 +267,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--inputs", type=Path, required=True)
     parser.add_argument("--release", type=Path, required=True,
-                        help="Absolute destination folder for the 0.13.8 release artifacts")
+                        help="Absolute destination folder for the 0.14.2 release artifacts")
     parser.add_argument("--nsis", type=Path, help="Path to makensis.exe for the optional per-user setup")
     args = parser.parse_args()
     if args.nsis:

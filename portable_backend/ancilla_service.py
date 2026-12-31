@@ -2060,8 +2060,17 @@ class AncillaService:
                     self._gpu_policy_revision += 1
             return self._gpu_policy_revision
 
+    def _automation_blocked(self) -> bool:
+        guard = getattr(self, "automation_busy", None)
+        return bool(guard()) if callable(guard) else False
+
+    def _require_manual_tuning_access(self) -> None:
+        if self._automation_blocked():
+            raise RuntimeError("Automatic GPU tuning owns performance controls. Stop it first or use its Reset action.")
+
     def request_gpu_control(self, value: dict[str, Any]) -> dict[str, Any]:
         """Forward the authenticated dashboard command unchanged to its existing broker."""
+        self._require_manual_tuning_access()
         if self.gpu is None:
             raise RuntimeError("No GPU controller configured")
         if not isinstance(value, dict) or value.get("action") not in ("apply", "preset", "tune", "reset", "fan_max", "fan_auto", "fan_curve"):
@@ -2165,6 +2174,8 @@ class AncillaService:
     def apply_stance(self, stance: str, respect_manual_gpu: bool | None = None,
                      include_hygiene: bool | None = None, source: str = "command") -> dict[str, Any]:
         with self._mode_lock:
+            if self._automation_blocked():
+                return {"ok": False, "summary": "Automatic GPU tuning is running. Conflicting stance change skipped."}
             # An evaluation may already be in flight when the user selects Normal.
             if source == "autopilot" and not self.autopilot.is_enabled():
                 return {"ok": False, "summary": "Autopilot disabled. Skipped pending stance."}
@@ -2231,12 +2242,14 @@ class AncillaService:
     def set_normal_mode(self) -> dict[str, Any]:
         """Stop policy-driven changes and unwind only Ancilla's CPU settings."""
         with self._mode_lock:
+            self._require_manual_tuning_access()
             self.autopilot.disable()
             self._include_hygiene = False
             return self._restore_cpu_locked(normal=True)
 
     def restore_baseline(self) -> dict[str, Any]:
         with self._mode_lock:
+            self._require_manual_tuning_access()
             if self._baseline is None:
                 return {"ok": False, "summary": "No pre-tune baseline captured yet — nothing to restore.",
                         "base_state_receipt": None}
@@ -2446,6 +2459,7 @@ class AncillaService:
 
     def run_unified_tune(self, options: dict[str, Any] | None = None) -> dict[str, Any]:
         """Coordinated CPU Apex + RAM audit/hygiene + GPU Stock-prep & measured sweep/apply."""
+        self._require_manual_tuning_access()
         opts = options if isinstance(options, dict) else {}
         profile = canonical_profile(opts.get("profile", APEX))
         if profile not in OWNER_WORKLOADS:
@@ -2810,6 +2824,7 @@ class AncillaService:
 
     def restore_all(self, include_board_fans: bool = False) -> dict[str, Any]:
         """One-click coordinated restore: cancel tuning, unwind CPU/timer/PIDs, reset GPU to Stock."""
+        self._require_manual_tuning_access()
         if not isinstance(include_board_fans, bool):
             raise ValueError("include_board_fans must be a boolean")
         with self._unified_lock:
@@ -2934,6 +2949,7 @@ class AncillaService:
 
     def set_autopilot(self, enable: bool) -> dict[str, Any]:
         with self._mode_lock:
+            self._require_manual_tuning_access()
             if enable:
                 self._normal_mode = False
                 self.autopilot.enable()
@@ -3409,6 +3425,8 @@ class AncillaService:
         set_stance, set_normal_mode, set_gpu_lock, restore_baseline, toggle_autopilot, bench_mode, why_stutter,
         scan_anomalies, xray_process, get_base_state)."""
         options = options if isinstance(options, dict) else {}
+        if action not in {"get_base_state", "why_stutter", "diagnose_pc", "scan_frozen", "scan_anomalies", "xray_process"}:
+            self._require_manual_tuning_access()
         if action == "set_gpu_lock":
             locked = options.get("respect_manual_gpu")
             if not isinstance(locked, bool):
@@ -3534,6 +3552,15 @@ class AncillaService:
         return True
 
     def execute_command(self, text: str, source: str = "text", asr_confidence: float | None = None) -> dict[str, Any]:
+        # Voice dispatch shares HTTP admission ownership, so a preset cannot
+        # slip between the fleet's busy check and its first hardware command.
+        lock = getattr(self, "automation_command_lock", None)
+        if lock is None:
+            return self._execute_command_locked(text, source, asr_confidence)
+        with lock:
+            return self._execute_command_locked(text, source, asr_confidence)
+
+    def _execute_command_locked(self, text: str, source: str, asr_confidence: float | None) -> dict[str, Any]:
         # A hardware question or a negation must not dispatch a preset, even
         # when an older intent model matches words such as "turbo" or "apex".
         normalized = re.sub(r"^(?:hey\s+)?ancilla[, ]+", "", text.strip().lower())
@@ -3560,6 +3587,16 @@ class AncillaService:
         slots = routed.get("slots") or {}
         conf = float(routed.get("confidence") or 0.0)
         lat_us = int(routed.get("latency_us") or 0)
+
+        changing_controls = intent in {"set_fan_preset", "set_stance", "restore_baseline", "toggle_autopilot",
+                                       "kill_frozen", "kill_process", "set_priority", "restart_explorer"}
+        changing_controls = changing_controls or (intent == "trim_memory" and _explicit_trim_request(text))
+        if decision == "EXECUTE" and changing_controls and self._automation_blocked():
+            return self._record_event({"ok": False, "source": source, "query": text,
+                                       "decision": "ACTION_REFUSED", "intent": intent, "confidence": conf,
+                                       "asr_confidence": asr_confidence, "latency_us": lat_us, "slots": slots,
+                                       "message": "Automatic GPU tuning is running. This conflicting command was not applied.",
+                                       "result": {}})
 
         if decision != "EXECUTE":
             # Ambient low-confidence voice utterances shouldn't spam UI toasts

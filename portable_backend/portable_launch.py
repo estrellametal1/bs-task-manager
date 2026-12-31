@@ -14,8 +14,8 @@ import urllib.request
 import webbrowser
 
 APPLICATION_ID = "DEUS_TASK_MANAGER_PORTABLE"
-BUILD_ID = "DEUS_TM_0138_20261228"
-VERSION = "0.13.8"
+BUILD_ID = "DEUS_TM_0142_20261231"
+VERSION = "0.14.2"
 DEFAULT_PORT = 8768
 ASSETS = ("index.html", "suite.js", "suite.css", "portable_ui.js")
 BUNDLE = Path(__file__).resolve().parent
@@ -29,7 +29,8 @@ def normalized_path(value):
 
 
 def asset_pins():
-    return {name: hashlib.sha256((BUNDLE / name).read_bytes()).hexdigest()
+    root = BUNDLE if (BUNDLE / "index.html").is_file() else (BUNDLE.parent if (BUNDLE.parent / "index.html").is_file() else BUNDLE)
+    return {name: hashlib.sha256((root / name).read_bytes()).hexdigest()
             for name in ASSETS}
 
 
@@ -196,8 +197,8 @@ def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv == ["--check-controllers"]:
         # Import packaged providers without opening any GPU or launching helpers.
-        import ancilla_service, boards, gpu_broker, gpu_control, gpu_trial, platform_review, startup_apps, ai_history, manager_views
-        providers = [ancilla_service.AncillaService, boards.board_fans, gpu_broker.serve_controller,
+        import ancilla_service, ancilla_workstation, boards, gpu_broker, gpu_control, gpu_trial, platform_review, startup_apps, ai_history, manager_views
+        providers = [ancilla_service.AncillaService, ancilla_workstation.WorkstationManager, boards.board_fans, gpu_broker.serve_controller,
                      gpu_control.GPUControl, gpu_trial.measure, platform_review.Review, startup_apps.StartupApps, ai_history.History, manager_views.AppHistory]
         print(json.dumps({"build_id": BUILD_ID, "controllers": [fn.__module__ for fn in providers]}))
         return 0

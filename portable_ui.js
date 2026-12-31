@@ -4,7 +4,7 @@
  * another PC, and adds the portable identity + clean-exit panel. */
 (() => {
  'use strict';
- document.title='BS Task Manager 0.13.8';
+ document.title='BS Task Manager 0.14.2';
  // Performance, Work & Agents and AI Evidence use the shared local views.
  // Settings keeps its Color Theme controls; only the owner-specific policy
  // block is replaced with portable-safe copy.
@@ -13,7 +13,7 @@
   const policy=settings.querySelector('.r9-policy-details');
   if(policy){const body=policy.querySelector('dl');if(body){body.replaceChildren();for(const [label,value] of [
    ['Platform','Windows x64; CPU, memory, process, disk and network monitoring use Windows counters.'],
-   ['GPU readings','NVIDIA live readings require its installed driver. Other display-adapter identities remain available through Windows inventory.'],
+   ['GPU readings','All NVIDIA GPUs are polled simultaneously via NVML by UUID; non-NVIDIA and secondary display adapters are enumerated via Windows Win32_VideoController with honest unavailable tags for NVML-only metrics.'],
    ['CPU thermals','Requires an existing readable LibreHardwareMonitor or OpenHardwareMonitor WMI provider. No sensor driver or scheduled helper is installed.'],
    ['Local sampling','CPU and process counters every second; optional GPU readback every 2 seconds; CPU sensor queries every 5 seconds.'],
    ['Privacy','No usage analytics or uploads. App history lives in RAM until Reset or server exit. Active session names are requested only in Users.'],
@@ -22,7 +22,7 @@
   ]){const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=value;if(label==='CPU thermals')dd.id='suite-sensor-state';body.append(dt,dd)}}}
   const box=document.createElement('section');box.className='panel';
   const label=document.createElement('h3');label.textContent='Portable application';
-  const value=document.createElement('p');value.className='note';value.textContent='BS Task Manager 0.13.8 · Windows x64 · local loopback server';
+  const value=document.createElement('p');value.className='note';value.textContent='BS Task Manager 0.14.2 · Windows x64 · local loopback server';
   const stop=document.createElement('button');stop.type='button';stop.classList.add('ancilla-only');stop.textContent='Exit this Task Manager';
   stop.onclick=async()=>{stop.disabled=true;try{
    const response=await fetch('/api/health',{cache:'no-store'});const health=await response.json();
@@ -65,8 +65,13 @@
      const el=document.createElement('div');el.className='note';
      el.textContent=(d.device_locator||'Slot')+' · '+(d.capacity_bytes?[d.capacity_bytes/2**30+' GiB',d.part_number,(d.configured_speed_raw||'?')+' '+(d.speed_unit||''),(d.configured_voltage_mv||'?')+' mV'].filter(Boolean).join(' · '):d.capacity_bytes===0?'Empty':'Unknown');return el;
     }));
-    const ev=result.events;
-    field('events').textContent=(mixed?'Mixed modules. Validate at automatic settings first. ':'')+'Last 7 days · WHEA '+(ev.whea??'unknown')+' · Unexpected restarts '+(ev.unexpected_restart??'unknown')+' (counts capped at 1,000). '+(ev.whea||ev.unexpected_restart?'Investigate stability before tuning.':'');
+    const ev=result.events||{};
+    const evStatus=(ev.status||'unavailable').toUpperCase();
+    const evFailClosed=ev.fail_closed||evStatus==='UNAVAILABLE';
+    const evCounts=`WHEA ${ev.whea??'unavailable'} · nvlddmkm ${ev.nvlddmkm??'unavailable'} · Display 4101 ${ev.display_4101??'unavailable'} · Kernel-Power 41 ${(ev.kernel_power_41??ev.unexpected_restart)??'unavailable'}`;
+    const evWindow=ev.window_start_utc?` (since ${new Date(ev.window_start_utc).toLocaleString()})`:'';
+    const evAdvice=evFailClosed?`Event log gate ${evStatus}${ev.error?' ('+ev.error+')':''}; do not assume 0 faults.`:((ev.total_faults||ev.whea||ev.unexpected_restart)?'Investigate stability before tuning.':'0 faults in checked window.');
+    field('events').textContent=(mixed?'Mixed modules. Validate at automatic settings first. ':'')+`Hardware Event Gate [${evStatus}]${evWindow} · ${evCounts}. ${evAdvice}`;
     saved=!!result.prior;
     field('changes').textContent=result.error||(!result.ready?'Waiting for firmware inventory.':!saved?'No local baseline saved.':
      (result.rebooted?'After restart · ':'Same boot · ')+(result.changes.length?'Changed '+result.changes.join(', '):'Recorded values match.')+' Baseline '+new Date(result.prior.captured*1000).toLocaleString());
@@ -81,5 +86,5 @@
   review(false);
  }
  const footer=document.querySelector('footer');
- if(footer)footer.textContent='BS Task Manager 0.13.8 · Local only · CPU 1 s · GPU 2 s';
+ if(footer)footer.textContent='BS Task Manager 0.14.2 · Local only · CPU 1 s · GPU 2 s · Multi-GPU, Vision & AI Workstation';
 })();

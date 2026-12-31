@@ -297,10 +297,10 @@ class ObserverUnifiedAndCommandTests(unittest.TestCase):
         return gpu
 
     def test_versions_dead_methods_and_voice_script_sync(self):
-        self.assertEqual(portable_monitor.VERSION, "0.13.8")
-        self.assertEqual(portable_monitor.BUILD_ID, "DEUS_TM_0138_20261228")
-        self.assertEqual(portable_launch.VERSION, "0.13.8")
-        self.assertEqual(portable_launch.BUILD_ID, "DEUS_TM_0138_20261228")
+        self.assertEqual(portable_monitor.VERSION, "0.14.2")
+        self.assertEqual(portable_monitor.BUILD_ID, "DEUS_TM_0142_20261231")
+        self.assertEqual(portable_launch.VERSION, "0.14.2")
+        self.assertEqual(portable_launch.BUILD_ID, "DEUS_TM_0142_20261231")
         self.assertFalse(hasattr(ancilla.FlightRecorder, "play_boot_roar"))
         self.assertFalse(hasattr(ancilla.Autopilot, "play_boot_roar"))
         self.assertTrue(hasattr(ancilla.AncillaService, "play_boot_roar"))

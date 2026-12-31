@@ -32,25 +32,31 @@ CIM_FIELDS = {
             "NumberOfLogicalProcessors", "L2CacheSize", "L3CacheSize", "MaxClockSpeed"),
     "baseboard": ("Manufacturer", "Product", "Version"),
     "bios": ("Manufacturer", "SMBIOSBIOSVersion", "SMBIOSMajorVersion", "SMBIOSMinorVersion"),
-    "display_adapters": ("Name", "AdapterCompatibility", "DriverVersion", "VideoProcessor"),
+    "display_adapters": (
+        "Name", "AdapterCompatibility", "DriverVersion", "VideoProcessor",
+        "PNPDeviceID", "AdapterRAM", "Status",
+        "CurrentHorizontalResolution", "CurrentVerticalResolution", "CurrentRefreshRate",
+    ),
 }
 CIM_CLASSES = {"cpu": "Win32_Processor", "baseboard": "Win32_BaseBoard",
                "bios": "Win32_BIOS", "display_adapters": "Win32_VideoController"}
 CIM_NUMERIC = {"NumberOfCores", "NumberOfLogicalProcessors", "L2CacheSize",
-               "L3CacheSize", "MaxClockSpeed", "SMBIOSMajorVersion", "SMBIOSMinorVersion"}
+               "L3CacheSize", "MaxClockSpeed", "SMBIOSMajorVersion", "SMBIOSMinorVersion",
+               "AdapterRAM", "CurrentHorizontalResolution", "CurrentVerticalResolution",
+               "CurrentRefreshRate"}
 MEMORY_TYPES = {0x12: "DDR", 0x13: "DDR2", 0x18: "DDR3", 0x1A: "DDR4",
                 0x1B: "LPDDR", 0x1C: "LPDDR2", 0x1D: "LPDDR3", 0x1E: "LPDDR4",
                 0x22: "DDR5", 0x23: "LPDDR5"}
 FORM_FACTORS = {0x05: "Chip", 0x09: "DIMM", 0x0B: "Row of chips", 0x0D: "SODIMM", 0x10: "Die"}
 SUBSYSTEM_VENDORS = {0x1043: "ASUSTeK", 0x1458: "Gigabyte", 0x1462: "MSI", 0x10DE: "NVIDIA",
                      0x19DA: "ZOTAC", 0x3842: "EVGA"}
-GPU_FIELDS = ("index", "name", "architecture", "driver", "vbios", "board_part_number",
+GPU_FIELDS = ("index", "uuid", "name", "architecture", "driver", "vbios", "board_part_number",
               "pci_bus_id", "pci_device_vendor_id", "pci_subsystem_id", "subsystem_vendor_id",
               "subsystem_vendor", "framebuffer_total_bytes", "memory_bus_width_bits",
               "cuda_compute_capability", "reported_gpu_cores", "max_graphics_clock_mhz",
               "max_memory_clock_mhz", "pcie_current_generation", "pcie_current_width",
               "pcie_max_generation", "pcie_max_width", "factory_power_limit_w")
-GPU_TEXT = {"name", "architecture", "driver", "vbios", "board_part_number",
+GPU_TEXT = {"uuid", "name", "architecture", "driver", "vbios", "board_part_number",
             "pci_bus_id", "pci_device_vendor_id", "pci_subsystem_id", "subsystem_vendor_id",
             "subsystem_vendor", "cuda_compute_capability"}
 
@@ -321,7 +327,8 @@ def collect_nvml_child():
             arch_value = optional(lambda: n.nvmlDeviceGetArchitecture(h))
             power = optional(lambda: n.nvmlDeviceGetPowerManagementDefaultLimit(h))
             rows.append({
-                "index": i, "name": optional(lambda: n.nvmlDeviceGetName(h)),
+                "index": i, "uuid": optional(lambda: n.nvmlDeviceGetUUID(h)),
+                "name": optional(lambda: n.nvmlDeviceGetName(h)),
                 "driver": driver, "architecture": arch.get(arch_value),
                 "vbios": optional(lambda: n.nvmlDeviceGetVbiosVersion(h)),
                 "board_part_number": optional(lambda: n.nvmlDeviceGetBoardPartNumber(h)),
@@ -356,8 +363,10 @@ def sanitize_gpu(raw):
             continue
         rows.append({key: clean_text(r.get(key)) if key in GPU_TEXT else number(r.get(key))
                      for key in GPU_FIELDS})
+    uuids = [r["uuid"] for r in rows if r.get("uuid")]
     return {"device_count": number(raw.get("device_count"), 0, 256), "devices": rows,
-            "inventory_only": True, "continuous_device_index": 0}
+            "inventory_only": True, "continuous_device_uuids": uuids,
+            "primary_device_uuid": uuids[0] if uuids else None}
 
 
 def read_nvml():
@@ -386,11 +395,76 @@ def collect(stop=None):
             providers[key] = unavailable(source, "Provider failed; no values inferred")
     states = [p["status"] for p in providers.values()]
     status = "READY" if all(s == "READY" for s in states) else "PARTIAL" if any(s in ("READY", "PARTIAL") for s in states) else "UNAVAILABLE"
+    all_gpus = build_unified_gpu_inventory(providers.get("gpu"), providers.get("cim"))
     return {"schema": SCHEMA, "sampled_at": stamp(), "status": status,
             "refresh_seconds": INTERVAL_SECONDS, "max_age_seconds": MAX_AGE_SECONDS,
             "collection_seconds": round(time.monotonic()-start, 3),
-            "providers": providers, "raw_spd_available": False,
+            "providers": providers, "gpus": all_gpus, "raw_spd_available": False,
             "serials_and_asset_tags_excluded": True}
+
+
+def build_unified_gpu_inventory(gpu_provider, cim_provider):
+    """Deduplicated inventory combining NVML NVIDIA GPUs + non-NVIDIA Win32_VideoController adapters."""
+    from telemetry import _classify_adapter_type, _infer_vendor, _parse_pnp_ids, merge_gpu_inventories
+    nv_rows = []
+    if isinstance(gpu_provider, dict) and isinstance((gpu_provider.get("data") or {}).get("devices"), list):
+        for idx, d in enumerate(gpu_provider["data"]["devices"]):
+            if not isinstance(d, dict):
+                continue
+            dev_ven = d.get("pci_device_vendor_id")
+            pci_ven = dev_ven[4:8].upper() if isinstance(dev_ven, str) and len(dev_ven) == 8 else "10DE"
+            pci_dev = dev_ven[0:4].upper() if isinstance(dev_ven, str) and len(dev_ven) == 8 else None
+            nv_rows.append({
+                "available": True,
+                "index": d.get("index", idx),
+                "uuid": d.get("uuid"),
+                "name": d.get("name"),
+                "vendor": "NVIDIA",
+                "driver": d.get("driver"),
+                "pci_bus_id": d.get("pci_bus_id"),
+                "pci_vendor_id": pci_ven,
+                "pci_device_id": pci_dev,
+                "pci_subsystem_id": d.get("pci_subsystem_id"),
+                "vram_total_bytes": d.get("framebuffer_total_bytes"),
+                "pcie_current_gen": d.get("pcie_current_generation"),
+                "pcie_current_width": d.get("pcie_current_width"),
+                "pcie_max_gen": d.get("pcie_max_generation"),
+                "pcie_max_width": d.get("pcie_max_width"),
+                "architecture": d.get("architecture"),
+                "subsystem_vendor": d.get("subsystem_vendor"),
+                "vbios": d.get("vbios"),
+                "cuda_compute_capability": d.get("cuda_compute_capability"),
+                "factory_power_limit_w": d.get("factory_power_limit_w"),
+                "source": NVML_SOURCE,
+            })
+    wmi_rows = []
+    adapters = (((cim_provider or {}).get("data") or {}).get("display_adapters") or {}).get("data")
+    if isinstance(adapters, list):
+        for a in adapters:
+            if not isinstance(a, dict) or not a.get("Name"):
+                continue
+            pnp = a.get("PNPDeviceID")
+            ven_id, dev_id, sub_id = _parse_pnp_ids(pnp)
+            vendor = _infer_vendor(a.get("AdapterCompatibility"), ven_id, a["Name"])
+            ram = a.get("AdapterRAM")
+            h_res, v_res, hz = a.get("CurrentHorizontalResolution"), a.get("CurrentVerticalResolution"), a.get("CurrentRefreshRate")
+            res = f"{int(h_res)}x{int(v_res)}" + (f" @ {int(hz)} Hz" if hz else "") if (h_res and v_res) else None
+            wmi_rows.append({
+                "name": a["Name"],
+                "vendor": vendor,
+                "adapter_compatibility": a.get("AdapterCompatibility"),
+                "pnp_device_id": pnp,
+                "pci_vendor_id": ven_id,
+                "pci_device_id": dev_id,
+                "pci_subsystem_id": sub_id,
+                "adapter_ram_bytes": int(ram) if isinstance(ram, (int, float)) and ram > 0 else None,
+                "driver": a.get("DriverVersion"),
+                "windows_status": a.get("Status"),
+                "video_processor": a.get("VideoProcessor"),
+                "display_resolution": res,
+                "adapter_type": _classify_adapter_type(a["Name"], vendor, pnp),
+            })
+    return merge_gpu_inventories(nv_rows, wmi_rows)
 
 
 class InventoryCache:

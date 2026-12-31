@@ -3,7 +3,7 @@
 **A zero-install, zero-cloud Windows hardware dashboard with a soul.**
 BrainSlayer OS · DNAi Task Manager Suite · EMP Software (Estrella Metal Productions)
 
-**[Download BS Task Manager 0.13.8 for Windows x64](https://github.com/estrellametal1/bs-task-manager/releases/tag/v0.13.8)** · [Changes and qualification](CHANGELOG.md)
+**[Download BS Task Manager 0.14.2 for Windows x64](https://github.com/estrellametal1/bs-task-manager/releases/tag/v0.14.2)** · [Changes and qualification](CHANGELOG.md)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-ff5533)]()
 
 [![License](https://img.shields.io/badge/license-MIT-a9b5c5)](LICENSE)
@@ -29,6 +29,7 @@ normally and approve only the controller you intend to use.
 - **Compact Performance dashboard.** View CPU, GPU, RAM and Wi-Fi together. One **Disk activity** pane shows separate read and write graphs for each physical drive. If Wi-Fi counters are unavailable, the network graph covers all adapters.
 - **Performance → Customize** lets you move the entire disk pane, arrange individual drives within it, and hide or restore charts. Choose **Save layout** to keep your changes in this browser.
 - **GPU fans** opens the active cooling panel. The ZIP and installer include the same NVIDIA controller and ASUS Fan Xpert preset integration. The [compatibility table](CHANGELOG.md) distinguishes readback, simulations and unverified hardware changes.
+- **AI Workstation & All-GPU Multi-Adapter Telemetry (`0.14.0`–`0.14.2`).** Simultaneous per-UUID NVIDIA telemetry plus non-NVIDIA Windows adapter inventory across all 6 dashboard surfaces (Top Header Bar, Performance, PC-Z Specs, Thermals & Sensors, Tuner & Fans GPU Target Selector, and AI Workstation), 4-profile 12-step transactional workstation switcher with truthful readiness verification (`VM-R1`), global intake-pause sentinel + honest checkpoint replay (`VM-R2`), fail-closed timezone-invariant `-FilterXPath` UTC Windows Event Log hardware health gating (`VM-R4`), live loopback Verdant Vision (`:8772`) perception status, and Verdant Mind `v1.5` learning counters.
 - **Work & Agents** groups local AI processes and shows live inference lanes when a local Hermes sampler supplies them. **AI Evidence** keeps up to 120 activity samples in this browser. It excludes prompts and replies and cannot verify that an agent completed a task.
 - **Ancilla v2 — local PC AI & hands-free voice.** Press `Ctrl+K` or the
   🎙️ VOICE button. A bundled Rust engine (`ancilla_engine/`) routes utterances

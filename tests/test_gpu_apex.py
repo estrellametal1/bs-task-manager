@@ -139,9 +139,14 @@ class ApexTests(SimulatedSweep):
         self.controller("hot")
         self.assertTrue(self.progress[-2]["stock_restored"])
 
-    def test_boost_lease_expires_then_exit_restores_pair(self):
+    def test_overclock_go_has_no_lease_then_exit_restores_pair(self):
         self.controller("lease")
-        self.assertEqual(self.progress[-2]["state"], "FIRMWARE_FANS_RESTORED")
+        applied = self.progress[-2]
+        self.assertEqual(applied["state"], "APPLIED_READBACK_VERIFIED")
+        self.assertTrue(applied["go_cooling"])
+        self.assertIsNone(applied["manual_lease_expires"])
+        self.assertNotIn("FIRMWARE_FANS_RESTORED", [event["state"] for event in self.progress])
+        self.assertEqual(self.gpu.calls.count(("fans", None)), 1)
 
 
 if __name__ == "__main__":

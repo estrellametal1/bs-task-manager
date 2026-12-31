@@ -23,16 +23,18 @@ import time
 
 from portable_gpu import PortableTelemetry
 from gpu_control import GPUControl
+from gpu_automation import GPUAutomation
 from boards import board_fans
 from platform_review import Review
 from startup_apps import StartupApps
 from manager_views import sessions
 from ai_history import History
 from system_metrics import SystemMetrics, read_ai_activity
+from ancilla_workstation import WorkstationManager
 
 APPLICATION_ID = "DEUS_TASK_MANAGER_PORTABLE"
-BUILD_ID = "DEUS_TM_0138_20261228"
-VERSION = "0.13.8"
+BUILD_ID = "DEUS_TM_0142_20261231"
+VERSION = "0.14.2"
 HERE = Path(__file__).resolve().parent
 ASSETS = {"index.html": "text/html; charset=utf-8",
           "suite.js": "text/javascript; charset=utf-8",
@@ -67,8 +69,17 @@ def stamp():
     return dt.datetime.now(dt.timezone.utc).isoformat()
 
 
+def _asset_dir():
+    if (HERE / "index.html").is_file():
+        return HERE
+    if (HERE.parent / "index.html").is_file():
+        return HERE.parent
+    return HERE
+
+
 def asset_hashes():
-    return {name: hashlib.sha256((HERE / name).read_bytes()).hexdigest() for name in ASSETS}
+    root = _asset_dir()
+    return {name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in ASSETS}
 
 
 def default_data_dir():
@@ -131,15 +142,41 @@ class Runtime:
         self.fans = board_fans(self.data_dir)
         self.observer = _RuntimeObserver(self.telemetry, self.system)
         self.ancilla, self.ancilla_note = build_ancilla(self.gpu, self.fans, observer=self.observer)
+        self.control_command_lock = threading.RLock()
+        self.tuner = GPUAutomation(self.gpu, self.ancilla, self.fans)
+        if self.ancilla is not None:
+            self.ancilla.automation_busy = self.tuner.blocks_ancilla
+            self.ancilla.automation_command_lock = self.control_command_lock
+        self.workstation = WorkstationManager(
+            data_dir=self.data_dir,
+            observer=self.observer,
+            gpu_control=self.gpu,
+            ancilla=self.ancilla,
+        )
+
+    def read_ai_activity_merged(self):
+        local = read_ai_activity()
+        if local.get("available"):
+            return local
+        try:
+            return self.workstation.ai_activity_compat()
+        except Exception:
+            return local
 
     def start(self):
         self.telemetry.start()
         self.gpu.start()
         self.system.start()
-        self.ai_history.start(read_ai_activity)
+        self.ai_history.start(self.read_ai_activity_merged)
+        self.workstation.start_background_probes()
 
     def stop(self):
         self.ai_history.stop.set()
+        try:
+            self.tuner.close()
+        except (OSError, RuntimeError):
+            # Failure releasing one auxiliary must not skip primary cleanup.
+            pass
         if self.ancilla is not None:
             try:
                 self.ancilla.stop()
@@ -167,6 +204,7 @@ class Runtime:
                 "asset_hashes": self.asset_pins, "app_token": self.app_token,
                 "controls_available": self.gpu.snapshot()["sample"].get("available", False) or self.fans.snapshot()["available"], "work_integrations_configured": False,
                 "user_fan_control": self.fans.snapshot()["available"], "ancilla_available": self.ancilla is not None,
+                "workstation_available": True, "active_profile": self.workstation.active_profile,
                 "architecture": "Windows x64",
                 "cpu_temperature": "Requires an existing readable hardware-sensor provider"}
 
@@ -206,10 +244,20 @@ class Server(ThreadingHTTPServer):
 
 def handler_for(runtime, port):
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
-    ancilla = runtime.ancilla
+    ancilla = getattr(runtime, "ancilla", None)
+    workstation = getattr(runtime, "workstation", None)
+    tuner = getattr(runtime, "tuner", None)
+    control_command_lock = getattr(runtime, "control_command_lock", threading.RLock())
+    asset_root = _asset_dir()
 
     def ancilla_token_ok(handler):
-        return secrets.compare_digest(handler.headers.get("X-Deus-Ancilla-Token", ""), ancilla.token)
+        return ancilla is not None and secrets.compare_digest(handler.headers.get("X-Deus-Ancilla-Token", ""), ancilla.token)
+
+    def workstation_token_ok(handler):
+        if workstation is None:
+            return False
+        supplied = handler.headers.get("X-Deus-Workstation-Token", "")
+        return secrets.compare_digest(supplied, workstation.token)
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -257,7 +305,7 @@ def handler_for(runtime, port):
                 return
             route = self.path.split("?", 1)[0]
             if route in {"/", "/index.html"}:
-                body = (HERE / "index.html").read_bytes()
+                body = (asset_root / "index.html").read_bytes()
                 self._reply(200, body, ASSETS["index.html"],
                             {"Content-Security-Policy": CSP})
                 return
@@ -277,7 +325,7 @@ def handler_for(runtime, port):
                 return
             if route.startswith("/") and route[1:] in ASSETS:
                 name = route[1:]
-                self._reply(200, (HERE / name).read_bytes(), ASSETS[name])
+                self._reply(200, (asset_root / name).read_bytes(), ASSETS[name])
             elif route == "/api/health":
                 self._reply(200, runtime.health())
             elif route == "/api/status":
@@ -286,7 +334,37 @@ def handler_for(runtime, port):
                 result = runtime.ai_history.series(route.rsplit("/", 1)[1] if route.count("/") == 4 else "")
                 self._reply(400 if "error" in result else 200, result)
             elif route == "/api/ai/activity":
-                self._reply(200, read_ai_activity())
+                self._reply(200, runtime.read_ai_activity_merged())
+                return
+            elif route == "/api/workstation/status":
+                if workstation is None:
+                    self._reply(503, {"error": "Workstation manager unavailable"})
+                else:
+                    self._reply(200, workstation.snapshot(include_token=True))
+                return
+            elif route == "/api/workstation/profiles":
+                if workstation is None:
+                    self._reply(503, {"error": "Workstation manager unavailable"})
+                else:
+                    self._reply(200, workstation.profiles_snapshot())
+                return
+            elif route == "/api/workstation/journal":
+                if workstation is None:
+                    self._reply(503, {"error": "Workstation manager unavailable"})
+                else:
+                    self._reply(200, workstation.journal_snapshot())
+                return
+            elif route == "/api/workstation/anomalies":
+                if workstation is None:
+                    self._reply(503, {"error": "Workstation manager unavailable"})
+                else:
+                    self._reply(200, workstation.anomalies_snapshot())
+                return
+            elif route == "/api/workstation/vision":
+                if workstation is None:
+                    self._reply(503, {"error": "Workstation manager unavailable"})
+                else:
+                    self._reply(200, workstation.vision_snapshot())
                 return
             elif route == "/api/app-history":
                 self._reply(200, runtime.system.apps.snapshot())
@@ -303,6 +381,11 @@ def handler_for(runtime, port):
                 self._reply(200, runtime.review.snapshot(inventory))
             elif route == "/api/gpu":
                 self._reply(200, runtime.gpu.snapshot(include_token=True))
+            elif route == "/api/tuner":
+                if tuner is None:
+                    self._reply(503, {"error": "Automatic GPU tuning is unavailable"})
+                else:
+                    self._reply(200, tuner.snapshot(include_token=True))
             elif route == "/api/fans":
                 self._reply(200, runtime.fans.snapshot(include_token=True))
             elif route == "/api/ancilla/status":
@@ -372,6 +455,35 @@ def handler_for(runtime, port):
             if not same_origin:
                 self._reply(403, {"error": "Same-origin loopback request required"})
                 return
+            if self.path == "/api/tuner/command":
+                if tuner is None:
+                    self._reply(503, {"error": "Automatic GPU tuning is unavailable"})
+                    return
+                if not secrets.compare_digest(self.headers.get("X-Deus-Tuner-Token", "").encode("utf-8"), tuner.token.encode("utf-8")):
+                    self._reply(403, {"error": "Invalid automatic tuner request token"})
+                    return
+                if self.headers.get_content_type() != "application/json":
+                    self._reply(415, {"error": "JSON required"})
+                    return
+                try:
+                    if not 1 <= len(body) <= 512:
+                        raise ValueError("Bounded JSON object required")
+                    payload = json.loads(body)
+                    if not isinstance(payload, dict):
+                        raise ValueError("Invalid automatic tuner command")
+                    with control_command_lock:
+                        if payload.get("action") in {"start", "fans", "reset"} and ancilla is not None:
+                            legacy = ancilla.unified_tune_state()
+                            legacy_thread = getattr(ancilla, "_unified_thread", None)
+                            if legacy.get("active") or (legacy_thread is not None and legacy_thread.is_alive()):
+                                raise RuntimeError("A measured tuning job is already running. Stop it and wait for its final readback before starting automatic GPU control.")
+                        result = tuner.request(payload)
+                    self._reply(202, result)
+                except (ValueError, TypeError, KeyError) as error:
+                    self._reply(400, {"error": str(error)})
+                except (OSError, RuntimeError) as error:
+                    self._reply(409, {"error": str(error)})
+                return
             if self.path in ("/api/gpu/command", "/api/fans/preset"):
                 fan = self.path == "/api/fans/preset"
                 service = runtime.fans if fan else runtime.gpu
@@ -388,12 +500,18 @@ def handler_for(runtime, port):
                     job = json.loads(body)
                     if not isinstance(job, dict) or (fan and set(job) != {"preset"}):
                         raise ValueError("Invalid hardware command")
-                    if fan:
-                        result = service.request(job["preset"])
-                    elif ancilla is not None:
-                        result = ancilla.request_gpu_control(job)
-                    else:
-                        result = service.request(job)
+                    with control_command_lock:
+                        if tuner is not None and tuner.is_active():
+                            if not fan and job.get("action") == "cancel":
+                                result = tuner.request({"action": "cancel"})
+                            else:
+                                raise RuntimeError("Automatic tuning owns the GPU and fan controls. Stop it first, or use the automatic tuner's Reset action.")
+                        elif fan:
+                            result = service.request(job["preset"])
+                        elif ancilla is not None:
+                            result = ancilla.request_gpu_control(job)
+                        else:
+                            result = service.request(job)
                     self._reply(202, result)
                 except (ValueError, TypeError, KeyError) as exc:
                     self._reply(400, {"error": str(exc)})
@@ -454,12 +572,67 @@ def handler_for(runtime, port):
                         self._reply(400, {"error": "Invalid exit request"})
                         return
                 try:
-                    released = runtime.gpu.close()
-                except OSError:
-                    released = False
+                    # Auxiliary per-GPU brokers must stop before the primary GPU.
+                    auxiliary_released = tuner.close() if tuner is not None else True
+                except (OSError, RuntimeError):
+                    auxiliary_released = False
+                try:
+                    primary_released = bool(runtime.gpu.close())
+                except (OSError, RuntimeError):
+                    primary_released = False
+                released = primary_released and auxiliary_released is True
                 self._reply(200, {"stopping": True, "controller_released": released,
                                   "application_id": APPLICATION_ID, "pid": os.getpid()})
                 threading.Thread(target=self.server.shutdown, daemon=True, name="Deus-app-exit").start()
+                return
+            if self.path in {"/api/workstation/switch", "/api/workstation/rollback", "/api/workstation/learning-intensity"}:
+                if workstation is None:
+                    self._reply(503, {"error": "Workstation manager unavailable"})
+                    return
+                if not workstation_token_ok(self):
+                    self._reply(403, {"error": "Invalid workstation request token"})
+                    return
+                if self.headers.get("Content-Type", "").split(";", 1)[0] != "application/json":
+                    self._reply(415, {"error": "JSON required"})
+                    return
+                try:
+                    if not 1 <= len(body) <= 1024:
+                        raise ValueError("Invalid request size")
+                    value = json.loads(body)
+                    if not isinstance(value, dict):
+                        raise ValueError("Invalid workstation payload")
+                    if self.path == "/api/workstation/switch":
+                        profile = value.get("profile")
+                        if not isinstance(profile, str) or not profile.strip():
+                            raise ValueError("profile is required")
+                        ack = value.get("acknowledge_switch") is True
+                        dry = value.get("dry_run") is True
+                        result = workstation.switch_profile(
+                            profile.strip(),
+                            acknowledge_switch=ack,
+                            dry_run=dry,
+                            reason="ui_request",
+                        )
+                        status_code = 200 if result.get("status") in ("COMMITTED", "DRY_RUN_COMMITTED") else 409
+                        self._reply(status_code, result)
+                    elif self.path == "/api/workstation/rollback":
+                        ack = value.get("acknowledge_switch") is True
+                        dry = value.get("dry_run") is True
+                        result = workstation.rollback_to_previous(acknowledge_switch=ack, dry_run=dry)
+                        status_code = 200 if result.get("status") in ("COMMITTED", "DRY_RUN_COMMITTED") else 409
+                        self._reply(status_code, result)
+                    else:
+                        result = workstation.set_learning_intensity(value.get("intensity", ""))
+                        self._reply(200, result)
+                except (ValueError, UnicodeError) as error:
+                    self._reply(400, {"error": str(error), "readiness": workstation.readiness_status()})
+                except (OSError, RuntimeError) as error:
+                    readiness = workstation.readiness_status()
+                    self._reply(409, {
+                        "error": str(error),
+                        "intake_paused": readiness["intake_paused"],
+                        "readiness": readiness,
+                    })
                 return
             if self.path in {"/api/ancilla/command", "/api/ancilla/voice", "/api/ancilla/roar"}:
                 # Local Ancilla: zero-click PC/voice/roar controls. Loopback Host + exact
@@ -483,7 +656,11 @@ def handler_for(runtime, port):
                     if self.path == "/api/ancilla/command":
                         text, action = value.get("text"), value.get("action")
                         if isinstance(text, str) and text.strip():
-                            self._reply(200, ancilla.execute_command(text, source="text"))
+                            with control_command_lock:
+                                if tuner is not None and tuner.is_active():
+                                    raise RuntimeError("Automatic tuning is running. Typed hardware commands are paused; use Stop tuning or wait for its result.")
+                                result = ancilla.execute_command(text, source="text")
+                            self._reply(200, result)
                         elif isinstance(action, str) and action.strip():
                             pid = value.get("pid")
                             if pid is not None:
@@ -494,7 +671,17 @@ def handler_for(runtime, port):
                                                              "enable", "enabled", "target", "name",
                                                              "profile", "acknowledge_risk", "acknowledge_upper_power",
                                                              "auto_apply", "include_board_fans") if k in value}
-                            self._reply(200, ancilla.execute_direct_action(action, pid, options))
+                            with control_command_lock:
+                                if tuner is not None and tuner.is_active():
+                                    if action == "cancel_unified_tune":
+                                        result = tuner.request({"action": "cancel"})
+                                    elif action in {"get_base_state", "why_stutter", "diagnose_pc", "scan_frozen", "scan_anomalies", "xray_process"}:
+                                        result = ancilla.execute_direct_action(action, pid, options)
+                                    else:
+                                        raise RuntimeError("Automatic tuning owns performance controls. Stop it first, or use the automatic tuner's Reset action.")
+                                else:
+                                    result = ancilla.execute_direct_action(action, pid, options)
+                            self._reply(200, result)
                         else:
                             raise ValueError("Provide 'text' or 'action'")
                     elif self.path == "/api/ancilla/roar":
@@ -511,9 +698,14 @@ def handler_for(runtime, port):
                             raise ValueError("mode must be direct or wake_only")
                         self._reply(200, ancilla.start_voice(mode=mode) if enable else ancilla.stop_voice())
                 except (ValueError, UnicodeError) as error:
-                    self._reply(400, {"error": str(error)})
+                    self._reply(400, {"error": str(error), "readiness": workstation.readiness_status() if workstation is not None else None})
                 except (OSError, RuntimeError) as error:
-                    self._reply(409, {"error": str(error)})
+                    readiness = workstation.readiness_status() if workstation is not None else {}
+                    self._reply(409, {
+                        "error": str(error),
+                        "intake_paused": readiness.get("intake_paused", False),
+                        "readiness": readiness,
+                    })
                 return
             self._reply(404, {"error": "Unknown command."})
     return Handler

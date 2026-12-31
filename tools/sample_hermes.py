@@ -13,7 +13,8 @@ import psutil
 
 INTERVAL = 2.0
 ENGINE_COUNTS = ("active_slots", "slots_total", "slots_queued", "requests_total",
-                 "decoding_slots", "prefilling_slots", "total_ctx_used", "context_native")
+                 "decoding_slots", "prefilling_slots", "total_ctx_used", "context_native",
+                 "preemptions")
 LANE_COUNTS = ("generated", "prompt_tokens", "prefill_done", "reused", "ctx_used", "n_ctx")
 LANE_RATES = ("tok_s", "ttft_s", "prompt_ms", "draft_accept_pct")
 LANE_STATES = {"processing", "prefill", "prefilling", "decoding", "idle", "loading", "queued"}
@@ -46,9 +47,10 @@ def sanitize(doc, now_ms):
                          (count(doc.get("sampled_at_ms")) if isinstance(doc, dict) else None) or now_ms,
         "written_at_ms": now_ms,
         "aggregate_decode_tok_s": rate(engine.get("aggregate_decode_tok_s")),
+        "aggregate_prefill_tok_s": rate(engine.get("aggregate_prefill_tok_s")),
         "slots": [],
     }
-    for key in ("model", "service", "engine"):
+    for key in ("model", "service", "engine", "quant", "kv_type"):
         result[key] = label(engine.get(key))
     for key in ("loaded", "loading"):
         result[key] = engine.get(key) if type(engine.get(key)) is bool else None
